@@ -1,0 +1,66 @@
+defaults:
+  - env: minigrid
+  - learning: ippo-minigrid
+  - _self_
+
+"SEED": 2
+"GROUP_NAME": "minigrid-sfl"
+"ENTITY": ""
+"PROJECT": "minigrid"
+"WANDB_MODE" : "disabled"
+"SAVE_PATH": "${oc.env:CURRICULUM_WORK_DIR,/work}/chapter_02/learning_bands/bands_fixed_capacity/seed${SEED}"
+
+learning:
+  "NUM_ENVS_FROM_SAMPLED": 128
+  "NUM_ENVS_TO_GENERATE": 128
+
+# SAMPLE LEARNABILITY
+"BATCH_SIZE": 5000
+"NUM_BATCHES": 5
+"ROLLOUT_STEPS": 2000
+"NUM_TO_SAVE": 1000
+
+# CURRICULUM BANDS
+"BANDS":
+  # Fractions use the order:
+  # limit testing / learning / consolidation
+  "LIMIT_FRACTION": 0.15
+  "LEARNING_FRACTION": 0.70
+  "CONSOLIDATION_FRACTION": 0.15
+
+  # Desired success rates
+  "LEARNING_TARGET_SUCCESS": 0.50
+  "LIMIT_TARGET_SUCCESS": 0.30
+
+
+# CONSOLIDATION REPLAY
+"REPLAY":
+  # Fixed replay-memory capacity. This first implementation stops inserting
+  # new levels when all slots are occupied; it does not evict old levels.
+  "CAPACITY": 30000
+
+  # Levels enter the replay buffer when the solver has demonstrated
+  # a sufficiently reliable, but not completely saturated, competence.
+  "INSERT_MIN_SUCCESS": 0.60
+  "INSERT_MAX_SUCCESS": 0.95
+  "INSERT_TARGET_SUCCESS": 0.80
+  "MAX_INSERT_PER_UPDATE": 1000
+
+  # A replay level becomes a consolidation candidate when its current
+  # success rate has fallen sufficiently below its stored reference.
+  "FORGETTING_THRESHOLD": 0.05
+
+  # Maximum number of replay levels evaluated in one curriculum update.
+  "EVALUATION_SAMPLE_SIZE": 5000
+
+  # Max number of chunks to be evaluated before sampling p=0.7 levels
+  "MAX_EVALUATION_CHUNKS": 3
+
+  # If not able to find enough levels from buffer
+  "FALLBACK_TARGET_SUCCESS": 0.70
+
+hydra:
+  run:
+    dir: "${SAVE_PATH}/hydra"
+  job:
+    chdir: false

@@ -1,0 +1,6 @@
+# Default experimental budget. The PPO learning-rate schedule uses max_updates.
+max_updates: 4577
+interval: 10
+entropy_coef: 0.005
+generator_workers: 4
+seed: 7802

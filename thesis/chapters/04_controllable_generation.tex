@@ -1,0 +1,629 @@
+% !TeX root = ../main.tex
+\chapter{Controllable Environment Generation}
+\label{chap:controllable_generation}
+
+\section{From Learnability-Guided Editing to Structural Control}
+\label{sec:generation_motivation}
+
+The preceding chapter motivated separating the construction
+of a maze from the policy-dependent judgement of its
+educational utility. We now study the construction side:
+can a Generator reliably produce valid mazes with
+specified structural properties without consulting
+the current Solver to guide each geometric choice?
+Unlike a desired learnability value, a structural
+request specifies a property that the construction
+mechanism can explicitly target and verify on the
+completed maze, independently of Solver rollouts.
+It therefore provides an operational interface for
+generation. Satisfying such a request does not, by
+itself, establish that a level will improve Solver training.
+
+Procedural generation allows us to study this interface
+without introducing an additional learning problem for
+the Generator. Construction rules exploit known geometric
+and graph-theoretic relationships, and accepted mazes
+can be checked against explicit target and validity
+constraints. The aim is not to establish the superiority
+of procedural methods over learned generators, but to
+obtain a controllable construction mechanism through
+which curriculum decisions can be investigated separately.
+
+A structural request is represented by $a=(m,z)$,
+where $m$ identifies one controlled property and
+$z$ is its requested value. With Generator randomness
+$\xi$, the construction process can be written as
+\begin{equation}
+    a=(m,z), \qquad \theta = G(a,\xi).
+    \label{eq:generation_conditional}
+\end{equation}
+The final Generator controls one property at a
+time, rather than imposing all structural descriptors
+simultaneously. It verifies that each accepted level
+satisfies the requested structural property.
+Other properties are not independently controlled
+and may vary according to the construction method
+and its validity constraints.
+
+Not every request is feasible under the available
+geometry or construction family. Even for a
+supported target, some random proposals fail
+and must be rejected. Conversely, different
+accepted wall layouts may satisfy the same
+request. We therefore study target coverage,
+direct proposal success, accepted-level validity,
+the number of proposals required, and diversity.
+Deciding which structural requests are useful
+to a changing Solver remains a separate
+curriculum problem.
+
+\section{Maze Structure and Validity}
+\label{sec:generation_structure}
+\label{sec:generation_graph}
+
+A maze can be represented as an undirected graph
+$G_\theta=(V_\theta,E_\theta)$ whose vertices are traversable
+cells and whose edges join orthogonally adjacent cells.
+Let $s,g\in V_\theta$ denote the agent's initial position
+and the goal. If a route exists, the shortest-path
+length is
+\begin{equation}
+    \ell(\theta)=d_{G_\theta}(s,g),
+    \label{eq:generation_path}
+\end{equation}
+where $d_{G_\theta}$ is the graph distance, measured
+in cell-to-cell moves. If $s$ and $g$ are disconnected,
+$\ell(\theta)$ is undefined rather than a meaningful
+large difficulty value.
+
+Other structural properties include the number
+$c$ of connected traversable regions (the
+connected components of $G_\theta$), dead ends
+(traversable cells of degree one), junctions (traversable cells with at least three
+traversable orthogonal neighbours), and
+wall density (the fraction of the 169 grid
+cells occupied by walls).
+The dimension of the graph's
+cycle space is
+\begin{equation}
+    \mu(\theta)=|E_\theta|-|V_\theta|+c,
+    \label{eq:generation_cycles}
+\end{equation} 
+which gives the number of independent
+cycles, rather than the total number
+of distinct simple cycles.
+
+Two validity conditions are distinguished.
+\emph{Start--goal reachability} requires
+the start and goal to belong to the same
+connected region. The stricter
+\emph{single-region} condition requires
+all traversable cells to form a single
+connected region ($c=1$).
+
+A maze may satisfy start--goal reachability
+while containing additional isolated regions,
+thereby violating the single-region condition.
+Validity must be assessed separately from
+target accuracy: an unreachable goal does
+not represent a valid long-path challenge.
+
+A maze's structural properties interact:
+opening a wall may create shortcuts, introduce
+cycles, or join disconnected regions, while
+blocking a cell may lengthen paths or disconnect
+the start from the goal. The Generator controls
+one requested attribute at a time; the other
+measured properties may change accordingly.
+The chosen construction family and fixed
+$13\times13$ geometry constrain the values
+that can be realised. Moreover, two mazes
+matching the same target can differ in
+branching and other structural features,
+motivating a separate diversity analysis.
+
+\section{Procedural Generation with Structural Targets}
+\label{sec:generation_constructive}
+
+The procedural Generator constructs $13\times13$ mazes
+through randomised, target-conditioned algorithms.
+Construction and structural verification do not query
+the current Solver. The Generator receives a requested
+property and value, selects a compatible construction
+family, and checks the resulting geometry directly.
+
+\subsection{Procedural Construction Families}
+\label{sec:generation_constructive_method}
+
+The spanning-tree family employs recursive backtracker,
+randomised Prim, and Kruskal on a $6\times6$ logical
+grid rasterised to $13\times13$ tiles. Each algorithm
+constructs 35 tree edges connecting 36 logical cells.
+Opening $k$ distinct non-tree passages introduces
+exactly $k$ independent cycles while preserving
+connectivity. The rasterised geometry consequently
+has $98-k$ wall tiles; cycle count and wall density
+cannot be independently specified within this family.
+Requested paths are approximated by choosing start
+and goal positions using exhaustive shortest-path
+search, with exact requests subsequently verified.
+Dead-end and junction targets are instead obtained
+through calibrated construction and structural
+rejection.
+
+Three other families extend the available geometry.
+The \emph{ribbon} construction carves a winding,
+single-cell-wide induced path, with turns and
+reflections varied randomly. Excluding shortcuts
+between nonconsecutive path cells permits start
+and goal to be placed at a specified distance
+along the ribbon, including long path requests.
+The \emph{rooms-and-corridors} family opens two
+to five random rectangular rooms and connects
+their centres by corridors; endpoint pairs are
+accepted for matching short requested paths.
+Finally, \emph{wall-density-controlled random
+maps} select exactly $\operatorname{round}(169z)$
+distinct wall tiles for a density request $z$.
+Their start and goal are sampled in a reachable
+region with a path of at least four moves.
+Unlike the tree, ribbon, and room families,
+the entire traversable space in a random-wall
+map is not necessarily connected.
+Figure~\ref{fig:generation_final_families} illustrates
+the four construction families using actual returned
+levels from the final validation.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.96\linewidth,keepaspectratio]{figures/generation_final_family_examples.pdf}
+\caption{Examples of the four procedural construction families.
+Each maze is reconstructed from a recorded seed of the final
+Generator validation; its wall-mask hash and measured properties
+match the archived result. Labels indicate the requested property
+and target. The blue line shows a shortest route from start to goal,
+not a Solver trajectory. The density request of 0.30 corresponds
+to 51 wall cells out of 169.}
+\label{fig:generation_final_families}
+\end{figure}
+
+\subsection{Supported Structural Targets}
+\label{sec:generation_search_protocol}
+
+We examine the Generator over 48 structural
+requests, grouped by controlled property:
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+\item \emph{Shortest path} (17 targets):
+6, 10, 14, 18, 22, 26, 30, 34, 38,
+42, 46, 50, 56, 64, 72, 80, 88.
+\item \emph{Independent cycles} (11 targets):
+0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20.
+\item \emph{Dead ends} (6 targets):
+2, 4, 6, 8, 10, 12.
+\item \emph{Junctions} (8 targets):
+4, 6, 8, 10, 12, 14, 16, 18.
+\item \emph{Wall density} (6 targets):
+0.15, 0.25, 0.30, 0.35, 0.45, 0.50.
+\end{itemize}
+Section~\ref{sec:generation_results}
+evaluates the Generator on this fixed
+target interface, which is also used
+for adaptive target selection in
+Chapter~\ref{chap:teacher_generator_solver}.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Compatibility between structural requests
+and construction families in the final Generator.
+Calibrated tree choices are restricted to backtracker,
+Prim and Kruskal; cycle requests use backtracker.
+The Generator may reject a proposal whose measured
+property does not match the requested value.}
+\label{tab:generation_generator_routing}
+\begin{tabular}{@{}p{0.42\linewidth}p{0.51\linewidth}@{}}
+\toprule
+Request & Eligible construction families\\
+\midrule
+Path length $z\leq20$ & Calibrated spanning tree, ribbon, rooms and corridors\\
+Path length $20<z\leq50$ & Calibrated spanning tree, ribbon\\
+Path length $z>50$ & Ribbon\\
+Independent cycles & Backtracker spanning tree\\
+Dead ends or junctions & Calibrated spanning tree\\
+Wall density & Exact-count random-wall generation\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Feasibility Calibration and Target Routing}
+\label{sec:generation_calibration}
+
+The compatibility rules in
+Table~\ref{tab:generation_generator_routing}
+are informed by geometry-only feasibility
+calibration, without Solver evaluations.
+For the spanning-tree algorithms---recursive
+backtracker, Prim, and Kruskal---a reference
+calibration sampled 256 independently seeded
+constructions per algorithm. Their measured
+dead-end and junction counts provided
+empirical frequencies for candidate
+targets. Shortest-path targets up to
+42 moves were also evaluated under
+explicit target conditioning, using
+32 proposals per algorithm and target.
+For the longer spanning-tree requests
+of 46 and 50 moves, a separate
+calibration used 96 proposals per
+algorithm and target.
+
+For targets whose tree-based match rate
+must be estimated, the selected
+spanning-tree algorithm maximises the
+observed exact-hit frequency among
+these three procedures. These empirical
+frequencies inform the choice of
+construction family but do not guarantee
+that any fixed number of proposals
+will yield an exact match.
+
+Other targets rely on direct
+construction instead of empirical
+tree-family selection. Adding $k$
+non-tree passages sets the independent
+cycle count to $k$, while the
+random-wall family fixes the
+integer wall count. The additional
+shortest-path targets
+$56,64,72,80$, and $88$ use
+the induced-path ribbon construction,
+rather than an extrapolation
+of the spanning-tree success
+frequencies. For shorter paths,
+ribbon and, where compatible,
+rooms-and-corridors remain
+alternative eligible families.
+
+A target request specifies only one
+property; unrequested measurements
+are allowed to vary. After choosing
+a compatible construction family,
+the Generator measures the proposed
+maze and rejects it when the requested
+property does not match. It tries
+additional random seeds, up to
+2,048 construction attempts per
+returned level. Wall-density matching
+uses the nearest attainable
+integer wall count on the
+$13\times13$ grid.
+
+Thus, a returned level is designed to match
+its requested property, but success and
+computational effort are not assured for an
+arbitrary target outside the calibrated set.
+The Generator's own acceptance rule is
+independent of the Solver; selecting useful
+levels among the returned candidates is
+a separate curriculum operation considered
+in Chapter~\ref{chap:teacher_generator_solver}.
+
+\section{Evaluation of Procedural Controllability}
+\label{sec:generation_results}
+
+\subsection{Evaluation Protocol}
+\label{sec:generation_results_setup}
+
+We evaluated the Generator independently
+of Solver training, using its fixed
+implementation and the 48 structural
+requests defined above. The objective
+was to measure how reliably each target
+could be satisfied, rather than to
+evaluate the Teacher or the TGS
+training procedure.
+
+Two complementary tests separate
+direct generation from the cost of
+obtaining exact matches. First, for
+each target and each compatible
+construction family, we generated
+128 independent \emph{raw proposals}.
+We checked whether each proposal
+already matched the requested property,
+counting failed construction calls as
+unsuccessful. This test added no
+external target-matching filter, although
+some families apply internal validity
+checks. There were 8,192 raw calls
+in total, since some targets have
+several compatible families.
+
+Second, we issued 96 independently
+seeded requests for each of the
+48 targets. Here, the unchanged
+Generator could reject mismatches
+and try again until it returned
+a matching level, subject to its
+per-request attempt limit. This
+produced 4,608 returned levels
+and let us measure the number
+of attempts needed to satisfy
+each request.
+No Teacher decisions, Solver
+rollouts, screening, or curriculum
+pools were involved.
+
+For every returned level, we
+checked target accuracy,
+start--goal reachability and,
+separately, whether all
+traversable cells formed one
+connected region. We also measured
+diversity in two ways: the number
+of distinct wall layouts among
+the 96 levels for a target, and
+the average fraction of differing
+wall cells across 256 sampled
+pairs. Changing only start or
+goal does not count as a new
+wall layout. We report the
+number of proposals needed
+for each accepted level.
+
+\subsection{Target Coverage, Accuracy, and Diversity}
+\label{sec:generation_results_path}
+
+Every one of the 48 calibrated targets produced
+96 returned levels, all matching the requested
+structural value and having a reachable goal.
+This does not establish that arbitrary
+structural targets are feasible: returned
+levels have been selected precisely by an
+exact-match filter. The more informative
+measure is how frequently raw proposals
+satisfy the request and how much effort
+is required to find an accepted level.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Structural validation of the procedural Generator over its 48 supported targets. Each compatible family contributes 128 independent raw calls; 96 separately seeded returned-level requests are made per target. Raw hits count requests met without external exact-match filtering. The last column is the average sampled normalised wall-mask Hamming distance between returned levels for the same target.}
+\label{tab:generation_final_validation_summary}
+\begin{tabular}{@{}lrrrc@{}}
+\toprule
+Controlled property & Targets & Raw exact/calls & Returned exact & Mean Hamming\\
+\midrule
+Shortest path & 17 & 3152/4224 & 1632/1632 & 0.424\\
+Cycles & 11 & 1408/1408 & 1056/1056 & 0.119\\
+Dead ends & 6 & 92/768 & 576/576 & 0.155\\
+Junctions & 8 & 65/1024 & 768/768 & 0.154\\
+Wall density & 6 & 768/768 & 576/576 & 0.415\\
+\midrule
+All & 48 & 5485/8192 & 4608/4608 & --\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The target groups differ substantially.
+Cycle-count targets are satisfied directly
+by the spanning-tree construction. Wall
+density is imposed by exact-count sampling,
+but its generator also performs internal
+feasibility rejection. By contrast, only
+92 of 768 raw dead-end calls and 65 of
+1,024 raw junction calls produced exact
+matches. Raw path hit rates depend on
+the requested length and eligible families.
+The longest path target, 88 moves, matched
+only 4 of 128 raw proposals; nevertheless
+96 of 96 requests returned levels, with
+a mean of 67.9 attempts per successful
+level. One wall topology appeared twice
+in this 96-level sample. However, a high
+distinctness rate in finite samples does not
+prove unbounded diversity.
+
+\clearpage
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}
+\setlength{\LTpre}{6pt}\setlength{\LTpost}{6pt}
+\renewcommand{\arraystretch}{0.93}
+\begin{longtable}{@{}lrrrrr@{}}
+\caption{Per-target structural validation (96 returned requests per target). Raw hits include failures of an individual family construction call. Mean trials are measured per successful returned level; topology uniqueness counts distinct wall masks, disregarding endpoint changes. A connected region means all traversable cells belong to one component, a stronger requirement than start--goal reachability.}\label{tab:generation_final_all_targets}\\
+\toprule
+Property & Target & Raw hits & Mean trials & Unique & Connected\\
+\midrule
+\endfirsthead
+\toprule
+Property & Target & Raw hits & Mean trials & Unique & Connected\\
+\midrule
+\endhead
+Shortest path & 6 & 378/384 & 1.0 & 96/96 & 96/96\\
+Shortest path & 10 & 346/384 & 1.1 & 96/96 & 96/96\\
+Shortest path & 14 & 297/384 & 1.6 & 96/96 & 96/96\\
+Shortest path & 18 & 268/384 & 4.3 & 96/96 & 96/96\\
+Shortest path & 22 & 253/256 & 1.0 & 96/96 & 96/96\\
+Shortest path & 26 & 222/256 & 1.2 & 96/96 & 96/96\\
+Shortest path & 30 & 195/256 & 1.4 & 96/96 & 96/96\\
+Shortest path & 34 & 185/256 & 1.5 & 96/96 & 96/96\\
+Shortest path & 38 & 163/256 & 2.1 & 96/96 & 96/96\\
+Shortest path & 42 & 165/256 & 2.6 & 96/96 & 96/96\\
+Shortest path & 46 & 152/256 & 2.6 & 96/96 & 96/96\\
+Shortest path & 50 & 153/256 & 3.9 & 96/96 & 96/96\\
+Shortest path & 56 & 128/128 & 1.0 & 96/96 & 96/96\\
+Shortest path & 64 & 121/128 & 1.0 & 96/96 & 96/96\\
+Shortest path & 72 & 99/128 & 1.3 & 96/96 & 96/96\\
+Shortest path & 80 & 23/128 & 4.2 & 96/96 & 96/96\\
+Shortest path & 88 & 4/128 & 67.9 & 95/96 & 96/96\\
+\midrule
+Cycles & 0 & 128/128 & 1.0 & 96/96 & 96/96\\
+Cycles & 2 & 128/128 & 1.0 & 96/96 & 96/96\\
+Cycles & 4 & 128/128 & 1.0 & 96/96 & 96/96\\
+Cycles & 6 & 128/128 & 1.0 & 96/96 & 96/96\\
+Cycles & 8 & 128/128 & 1.0 & 96/96 & 96/96\\
+Cycles & 10 & 128/128 & 1.0 & 96/96 & 96/96\\
+Cycles & 12 & 128/128 & 1.0 & 96/96 & 96/96\\
+Cycles & 14 & 128/128 & 1.0 & 96/96 & 96/96\\
+Cycles & 16 & 128/128 & 1.0 & 96/96 & 96/96\\
+Cycles & 18 & 128/128 & 1.0 & 96/96 & 96/96\\
+Cycles & 20 & 128/128 & 1.0 & 96/96 & 96/96\\
+\midrule
+Dead ends & 2 & 19/128 & 5.2 & 96/96 & 96/96\\
+Dead ends & 4 & 24/128 & 4.4 & 96/96 & 96/96\\
+Dead ends & 6 & 18/128 & 7.6 & 96/96 & 96/96\\
+Dead ends & 8 & 17/128 & 9.5 & 96/96 & 96/96\\
+Dead ends & 10 & 4/128 & 10.4 & 96/96 & 96/96\\
+Dead ends & 12 & 10/128 & 14.1 & 96/96 & 96/96\\
+\midrule
+Junctions & 4 & 4/128 & 18.6 & 96/96 & 96/96\\
+Junctions & 6 & 6/128 & 16.9 & 96/96 & 96/96\\
+Junctions & 8 & 9/128 & 17.5 & 96/96 & 96/96\\
+Junctions & 10 & 10/128 & 11.2 & 96/96 & 96/96\\
+Junctions & 12 & 10/128 & 8.3 & 96/96 & 96/96\\
+Junctions & 14 & 12/128 & 10.6 & 96/96 & 96/96\\
+Junctions & 16 & 8/128 & 10.8 & 96/96 & 96/96\\
+Junctions & 18 & 6/128 & 15.5 & 96/96 & 96/96\\
+\midrule
+Wall density & 0.15 & 128/128 & 1.0 & 96/96 & 74/96\\
+Wall density & 0.25 & 128/128 & 1.0 & 96/96 & 20/96\\
+Wall density & 0.30 & 128/128 & 1.0 & 96/96 & 5/96\\
+Wall density & 0.35 & 128/128 & 1.0 & 96/96 & 0/96\\
+Wall density & 0.45 & 128/128 & 1.0 & 96/96 & 0/96\\
+Wall density & 0.50 & 128/128 & 1.0 & 96/96 & 0/96\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{Validity, Generation Effort, and Limitations}
+\label{sec:generation_results_limits}
+
+All 4,608 returned levels had a reachable
+start--goal path. However, only 4,131
+($89.6\%$) had a single connected
+traversable region. This difference is
+entirely associated with the wall-density
+family, for which full-map connectivity
+was not required: its single-region
+frequency fell from 74/96 at density
+$0.15$ to zero among the evaluated
+96 maps at densities $0.35$, $0.45$,
+and $0.50$. Start--goal reachability and full
+connectivity must therefore be kept
+distinct.
+
+Generation effort likewise varies by
+request. The table reports the mean
+number of construction attempts per
+accepted level. Exact matching often
+requires substantially more proposals
+for junction, dead-end, and some
+long-path targets. These counts reflect
+the implemented construction and
+rejection procedure.
+The raw proposal rates are conditional
+on the selected construction families
+and their internal rejection rules,
+not uniform samples from all possible
+maze topologies. The experiment tests
+only the fixed $13\times13$ geometry,
+the chosen target values, and the
+implemented routing rules. Within-target
+wall-mask Hamming distance captures
+some structural variation but not
+behavioural or semantic diversity.
+
+Across all targets, the 4,608 returned levels
+contained 4,606 distinct wall masks. Two pairs
+shared a wall layout, but differed in their start
+and goal positions. Thus all returned levels
+were distinct when both wall layouts and
+endpoint positions were considered.
+
+\section{Discussion: Towards an Adaptive Teacher}
+\label{sec:generation_discussion}
+
+The procedural Generator combines structural
+construction, feasibility calibration, and
+exact-match rejection. In the standalone
+evaluation, it returned start--goal-solvable
+mazes for every supported target, although
+raw matching rates and the numbers of
+construction attempts varied substantially.
+Full-map connectivity was not guaranteed
+for density-controlled maps. These findings
+establish controllability over the selected
+targets and construction families, not over
+arbitrary requests or the educational utility
+of generated levels.
+
+The practical benefit is illustrated by the longest
+shortest-path target. In a separate audit of 100,000
+raw draws from the original SFL sampler, no maze had
+a shortest path of 88 moves. In contrast, all 96
+requests for this target in the structural validation
+returned matching levels. During the TGS training
+described in Chapter~\ref{chap:teacher_generator_solver},
+pools of 2,000 distinct wall layouts were also constructed
+for this target. This demonstrates targeted access to
+a category absent from the sampled SFL levels, rather
+than a guarantee of unlimited supply or a comparison
+of generation efficiency under matched budgets.
+
+Controllability and coverage are distinct. The
+Generator remains constrained by its construction
+families, the fixed maze dimensions, and the supported
+structural requests. It can change the frequency with
+which particular structures are supplied, but need not
+cover all geometries accessible to the original sampler.
+The supply limitation identified in
+Chapter~\ref{chap:curriculum_curation} may therefore
+persist in a different form.
+
+This supplies a useful interface for curriculum
+design, but it leaves one decision unresolved:
+which structural target should be requested
+for the current Solver? A fixed or uniform target
+schedule can use the same Generator, yet has no
+reason to emphasise the categories in which the
+Solver may benefit from further practice.
+Structural accuracy alone does not measure
+educational utility.
+
+One way to inform this decision is to repeatedly
+evaluate the current Solver on a fixed collection
+of mazes associated with structural targets,
+called \emph{FEEDBACK}. The levels in this set
+remain unchanged while the Solver develops;
+success measured on the same target-conditioned
+examples over training provides a changing profile
+of observed performance across interpretable
+maze categories. Rather than asking the Generator
+to infer useful edits from one policy-relative
+score, the Teacher can use this profile to guide
+which structural requests to explore. For example,
+success may differ between short-path and
+long-path requests. These measurements remain
+noisy; the categories can be correlated, and
+conditional success does not reveal the Solver's
+latent skills or identify the causal source
+of difficulty.
+
+This leads to a division of responsibilities.
+The Generator constructs and checks levels in
+response to structural requests, independently
+of the current policy. An adaptive Teacher uses
+the Solver's category-conditioned FEEDBACK to
+choose which requests to make as training
+progresses. The Solver learns on generated
+levels, with learnability screening still
+available to select promising individual
+candidates within a requested category.
+Thus, the learnability proxy is not discarded:
+its role shifts away from directing geometric
+construction. Neither the evaluation noise
+nor the additional screening cost disappears.
+
+Chapter~\ref{chap:teacher_generator_solver}
+implements this Teacher--Generator--Solver
+decomposition and compares adaptive and uniform
+target selection with the Generator, screening,
+and Solver protocol held fixed. 

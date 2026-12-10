@@ -1,0 +1,8 @@
+replay_fraction: 0.15
+replay_fallback_target: 0.70
+replay_insertion_target: 0.80
+replay_min_success: 0.60
+replay_max_success: 0.95
+forgetting_threshold: 0.05
+replay_evaluation_chunk_size: 5000
+max_replay_evaluation_chunks: 3

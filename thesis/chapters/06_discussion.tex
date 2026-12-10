@@ -1,0 +1,207 @@
+% !TeX root = ../main.tex
+\chapter{Conclusions and Future Work}
+\label{chap:discussion}
+\label{chap:conclusion}
+
+\section{Conclusions}
+\label{sec:conclusion_contributions}
+
+This thesis investigated how adaptive curricula for reinforcement
+learning can be improved through curriculum curation and
+controllable environment generation. The investigation began
+with Learning Bands, distinguishing learning, forgetting-aware
+consolidation, and limit testing. It subsequently examined
+learnability-guided editing and structural environment
+construction, motivating the Teacher--Generator--Solver
+(TGS) framework. The final experiment integrates the
+Consolidation mechanism into that architecture, bringing the
+two research directions together.
+
+Learning Bands improved mean and lower-tail success on
+held-out mazes relative to SFL. The ablations suggest that
+forgetting-aware replay accounts for most of this benefit;
+the tested Limit Testing band showed no clear independent
+advantage. However, the fixed sampling procedure increasingly
+struggled to supply levels near its intended learning frontier.
+Learnability-guided editing offered a possible response but
+incurred substantial policy-evaluation cost without
+establishing a reliable downstream benefit. The procedural
+Generator instead separates exact structural construction
+from Solver-dependent educational assessment.
+
+Within TGS, Uniform provides an SFL-style baseline that
+samples structural targets uniformly and selects generated
+levels according to learnability. Compared with standard SFL,
+Uniform achieves higher average success on the canonical and
+OOD benchmarks, although differences in training protocol
+prevent attributing this advantage to the Generator alone.
+Replacing uniform target selection with the adaptive Teacher
+improves mean and lower-tail success on both TGS100k and
+SFL100k across all five matched seeds. This demonstrates
+the benefit of adapting structural requests within the
+shared TGS protocol.
+
+The final experiment integrates the forgetting-aware
+Consolidation mechanism studied in Learning Bands into
+the adaptive Teacher. At the same PPO budget, worst-1\%
+and worst-0.1\% success increase from 84.57\% and 35.37\%
+to 95.65\% and 73.95\% on TGS100k, and from 61.48\%
+and 22.00\% to 81.67\% and 47.16\% on SFL100k.
+These results demonstrate the additional benefit of
+Consolidation on the most difficult levels. Canonical and
+OOD performance remains close to that of Teacher without
+replay, with uncertain paired differences.
+
+The main conclusion is that controllable generation, adaptive structural
+target selection, and forgetting-aware consolidation serve complementary
+roles in curriculum design. A controllable Generator supplies diverse,
+structurally targeted challenges; an adaptive Teacher
+allocates requests according to estimated competence;
+and Consolidation revisits previously encountered
+levels with evidence of declining success.
+The integrated method substantially improves
+robustness at a matched PPO budget. However,
+re-evaluating the replay buffer increases total
+committed environment interactions by approximately
+3.13 times. The data do not establish overall
+interaction efficiency, nor do they identify
+individual latent skills. The benefits and costs
+must be considered jointly.
+
+Controllable generation addresses environment supply
+under the supported request space, but neither
+generation nor replay can remove its limits.
+Fixed maze dimensions, finite construction families,
+and single-property targets constrain available
+challenges. Further work must improve the coverage
+and representativeness of feedback, generation,
+and evaluation while reducing the cost of
+identifying useful practice.
+
+
+\section{Future Work}
+\label{sec:conclusion_outlook}
+
+\paragraph{Efficient Consolidation in the TGS Framework.}
+The final experiment integrates the original forgetting-aware
+Consolidation mechanism, but its additional screening
+cost is the dominant limitation. Future experiments should
+compare smaller evaluation batches, capped or diversity-aware
+buffers, predictive estimates of forgetting, different
+replay fractions, and alternative selection criteria at
+matched total interaction budgets. The current mechanism
+uses a fixed allocation and empirical regression estimates;
+it does not prove that the selected entries reflect
+specific lost skills or that the allocation is optimal.
+A balanced replay alternative without forgetting ranking
+would help isolate the contribution of the forgetting
+criterion from increased screening and revisitation.
+
+\paragraph{Adaptive and Extended Learning Bands.}
+Future work could investigate adaptive band allocation rather
+than relying on fixed proportions, introduce additional bands
+addressing complementary curriculum objectives, and explore
+alternative operationalisations of limit testing based on
+learning progress, structural novelty, or expected transfer.
+
+\paragraph{Adaptive Expansion of the Environment Space.}
+Beyond adapting the distribution of requests, future work
+could adapt the space of requests and the Generator's coverage.
+Variable maze dimensions, additional construction families,
+dynamic target ranges, and feasible combinations of structural
+properties could introduce challenges unavailable to the
+current curriculum. New requests and construction capabilities
+could be introduced when sufficiently representative evaluations
+indicate that the existing curriculum no longer supplies
+informative levels. Such expansion would require corresponding
+changes to FEEDBACK and evaluation of validity, diversity,
+generation cost, and downstream learning. Comparisons against
+a fixed-space TGS baseline would help determine whether
+expanding the available space improves learning beyond
+redistributing requests within it.
+
+\paragraph{Learned Level Editing.}
+Preliminary work investigated whether neural editors could
+replace repeated Solver-guided search, including behaviour
+cloning from search trajectories, learned candidate ranking,
+spatial editing policies, and distillation from frozen-Solver
+traces. These small, heterogeneous pilots did not establish
+a reliable alternative to search: imitation and ranking
+quality were limited, and some edits failed to preserve
+start--goal reachability. They do not demonstrate an
+intrinsic limitation of neural editing. A more systematic
+extension would compare action representations, validity
+constraints, and supervision signals under matched candidate
+and Solver-evaluation budgets, with independent
+post-selection validation and downstream PPO tests.
+Learning to edit against a changing Solver would also
+require explicit treatment of non-stationary feedback.
+
+\paragraph{Controllable Neural Environment Generation.}
+We also explored neural procedural content generation
+through reinforcement learning, using structural
+conditioning and different editing, reward, and
+curriculum designs. The preliminary PCGRL studies
+showed some improvement in individual properties
+but did not establish reliable joint structural
+control or a trained Generator suitable for the
+final TGS framework. These limited experiments
+are not evidence that neural generation is generally
+inferior to procedural construction. A promising
+continuation is to use the verified procedural
+Generator as a source of target-conditioned examples
+or initial valid layouts for a learned Generator.
+Further work could investigate supervised imitation,
+validity-preserving neural refinement, and joint
+targets for path length, cycles, dead ends,
+junctions, and wall density. Evaluation should
+consider feasibility of target combinations,
+generalisation to new requests, structural diversity,
+and Solver utility, while comparing with the
+procedural baseline under matched generation
+and evaluation budgets.
+
+\paragraph{Learned and Predictive Teachers.}
+The current sampling heuristic favours intermediate estimated
+success, not demonstrated future learning progress. A
+contextual bandit or neural Teacher could use competence
+histories, uncertainty, forgetting, and interactions between
+structural properties to predict which tasks will improve
+subsequent Solver performance. Coupled with adaptive bands,
+it could balance learning new skills against protecting
+previously acquired ones. More complex Teachers would,
+however, need to justify their additional feedback cost.
+
+\paragraph{Scale and Experimental Validation.}
+All experimental investigations presented in this thesis would
+benefit from larger training budgets, where applicable, and
+additional independent seeds to assess long-term learning
+behaviour and obtain more precise statistical estimates.
+Comparisons should
+account for total computation, including procedural
+generation, screening, FEEDBACK evaluations, and PPO
+interactions. Component-level ablations, finer-grained
+forgetting measurements, and genuinely unseen benchmarks
+would help distinguish robust gains from adaptation to
+evaluation distributions consulted during development.
+
+\paragraph{Weight-Space Analysis of Competencies.}
+Recent exploratory work on \emph{weight-space programming}
+investigates direct interpretation and modification of
+neural-network parameters \cite{takehi2026weightspace}.
+A further extension would ask whether successive
+Solver checkpoints reveal signatures of structural
+competencies or emerging forgetting. Such predictions
+could guide \emph{active evaluation}: the Teacher would
+test informative maze categories, validate suspected
+weaknesses through rollouts, and request targeted practice.
+Selective skill transfer or weight edits, potentially also
+for a neural Generator, are more speculative possibilities.
+Their feasibility for the recurrent Solver remains untested
+and would require careful behavioural validation.
+
+The broader goal is a curriculum that recognises which
+skills need to be acquired or consolidated and can
+generate appropriate environments accordingly.
+Generalisation of this principle beyond small mazes
+remains an open research direction.

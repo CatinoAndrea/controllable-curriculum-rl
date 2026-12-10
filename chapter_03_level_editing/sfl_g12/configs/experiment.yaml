@@ -1,0 +1,35 @@
+defaults:
+  - env: minigrid
+  - learning: ippo-minigrid
+  - _self_
+
+SEED: 0
+BATCH_SIZE: 5000
+NUM_BATCHES: 5
+ROLLOUT_STEPS: 2000
+NUM_TO_SAVE: 1000
+
+learning:
+  NUM_ENVS_FROM_SAMPLED: 128
+  NUM_ENVS_TO_GENERATE: 128
+
+experiment:
+  seed: ${SEED}
+  global_start: 3400
+  updates: 200
+  checkpoint: ""
+  checkpoint_sha256: ""
+  test_set: ""
+  test_sha256: ""
+  episode_chunk: 16
+  total_seconds: 28800
+  output: "${oc.env:CURRICULUM_WORK_DIR,/work}/chapter_03/sfl_g12/seed${SEED}/${experiment.arm}"
+  arm: CONTROL
+  resume: false
+
+hydra:
+  run:
+    dir: "${experiment.output}/hydra"
+  output_subdir: null
+  job:
+    chdir: false

@@ -1,0 +1,4 @@
+method: uniform_mixed_replay
+teacher: uniform
+mixed_targets: true
+replay: true

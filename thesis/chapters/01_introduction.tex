@@ -1,0 +1,435 @@
+% !TeX root = ../main.tex
+% Draft 1 — 5 November 2026. Chapter fragment, not a standalone LaTeX document.
+% Include from the final thesis master with \input{chapters/01_introduction}.
+% Citations refer to ../references.bib.
+
+\chapter{Introduction}
+\label{chap:introduction}
+
+\section{Motivation and Scope}
+\label{sec:intro_scope}
+
+Reinforcement Learning (RL) studies how agents learn to make
+sequential decisions through interaction with an environment,
+with the objective of maximising expected cumulative reward
+\cite{sutton2018reinforcement}. Despite its successes, learning
+policies that generalise beyond the environments encountered
+during training remains a significant challenge. In procedurally
+generated environments, different configurations of the same
+underlying task can expose the agent to substantially different
+learning experiences. Consequently, the distribution of training
+environments plays an important role in the learning process.
+
+Curriculum Learning addresses this challenge by selecting and
+organising training experiences to facilitate learning and
+generalisation. Automated Curriculum
+Learning (ACL), and particularly Unsupervised Environment Design
+(UED), investigate how this process can be automated by adapting
+the environments presented to the agent according to its evolving
+capabilities \cite{dennis2020emergent}. This thesis investigates such
+curricula in procedurally generated, partially observable MiniGrid
+maze-navigation environments. The learning agent is trained using
+Proximal Policy Optimisation (PPO) and is referred to as the
+\emph{Solver}, corresponding to the \emph{Student} in UED literature.
+
+
+Sampling for Learnability (SFL) investigates the limitations
+of commonly used regret-based level-prioritisation metrics
+and proposes learnability as an alternative criterion for
+assessing training environments \cite{rutherford2024noregrets}.
+In tasks with binary success outcomes, learnability is
+estimated from the current policy's success rate and
+prioritises levels that the agent can sometimes solve but
+has not yet mastered. SFL uses this criterion both to
+evaluate candidate levels and to construct training
+curricula. However, this measure does not explicitly
+account for previously acquired competencies that may
+be deteriorating, nor does it directly measure the
+learning gains that would result from further training.
+
+These considerations motivate a broader investigation
+of adaptive curriculum design, addressing two
+complementary problems: identifying which environments
+are useful for training and obtaining environments
+with desirable properties.
+
+The first research direction concerns curriculum
+curation. This thesis investigates a multi-band
+approach that distinguishes three objectives:
+\emph{learning}, which prioritises levels near the
+current competence frontier; \emph{consolidation},
+which revisits previously encountered levels showing
+evidence of forgetting; and \emph{limit testing},
+which examines challenging but potentially solvable
+levels. The experiments study how combining these
+objectives, and using different criteria to identify
+and prioritise levels, affects Solver performance.
+
+The second research direction concerns environment
+generation. Random sampling may become inefficient
+when useful levels are rare or require specific
+structural properties. Moreover, controlling an
+environment's structure does not guarantee its
+usefulness for a particular Solver. This thesis
+therefore investigates methods for searching, editing,
+and generating maze environments, examining structural
+controllability and the relationship between generated
+levels and the capabilities of the current policy.
+Experiments using a frozen Solver assess generated levels
+without retraining the policy, whereas experiments that
+include additional training also evaluate their effects
+on subsequent Solver performance.
+
+Building on these investigations, the thesis develops
+the Teacher--Generator--Solver (TGS) framework, separating
+policy-independent structural construction from adaptive
+curriculum selection. The Teacher requests a structural property
+and target value, the Generator constructs matching candidate
+levels, and learnability-based screening identifies useful
+environments for Solver training. The framework incorporates the findings of the earlier
+curriculum curation investigations. We evaluate its components
+incrementally, starting from an SFL-style baseline.
+
+\section{Background and Related Work}
+\label{sec:intro_sota}
+
+\subsection{Reinforcement Learning and Underspecified POMDPs}
+\label{sec:intro_mdp_upomdp}
+
+A Markov Decision Process (MDP) is defined by the tuple
+\begin{equation}
+    \mathcal{M}
+    =\langle\mathcal{S},\mathcal{A},T,R,\gamma\rangle,
+    \label{eq:intro_mdp}
+\end{equation}
+where $\mathcal{S}$ and $\mathcal{A}$ are the sets of states and actions,
+respectively; $T:\mathcal{S}\times\mathcal{A}\rightarrow\Delta(\mathcal{S})$
+is the transition kernel assigning each state--action pair a probability
+distribution over next states; $\Delta(\mathcal{S})$ denotes the set of
+probability distributions over $\mathcal{S}$;
+$R:\mathcal{S}\times\mathcal{A}\times\mathcal{S}\rightarrow\mathbb{R}$
+specifies the reward associated with a transition; and $\gamma\in[0,1)$
+is the discount factor. The maze-navigation dynamics used in the experiments
+are a deterministic special case for a fixed environment. Where rewards
+depend on elapsed episode time, that information can be included in the
+state. The objective of RL is to learn a policy $\pi$ that maximises the expected
+discounted return \cite{sutton2018reinforcement}:
+\begin{equation}
+    \mathbb{E}_{\pi}\left[
+        \sum_{t=0}^{H-1}\gamma^{t}r_t
+    \right],
+    \label{eq:intro_return}
+\end{equation}
+where $r_t=R(s_t,a_t,s_{t+1})$ is the reward received at time $t$
+and $H$ is the episode horizon.
+
+An MDP assumes that the agent has access to the current environment
+state. In many applications, however, the agent observes only part of
+the environment. A \emph{Partially Observable Markov Decision Process}
+(POMDP) addresses this limitation by introducing an observation space
+$\mathcal{O}$ and an observation kernel
+$I:\mathcal{S}\rightarrow\Delta(\mathcal{O})$, which specifies a
+distribution over observations conditional on the underlying state.
+A deterministic observation function is a special case. Consequently,
+a policy may need to use the history of observations and actions rather
+than relying on the current observation alone.
+
+A conventional MDP or POMDP specifies a particular task, whereas
+procedurally generated environments may differ in their layouts,
+starting conditions, and other task-defining properties. To describe
+such a family of related environments, Unsupervised Environment
+Design (UED) uses the \emph{Underspecified POMDP} (UPOMDP) formalism
+\cite{dennis2020emergent}, defined as
+\begin{equation}
+    \mathcal{M}
+    =\langle\mathcal{A},\mathcal{O},\Theta,\mathcal{S},
+    T,I,R,\gamma\rangle.
+    \label{eq:intro_upomdp}
+\end{equation}
+Compared with a POMDP, the additional set $\Theta$ indexes
+configurable aspects of the environment. In a general
+parameter-conditioned formulation, the transition, observation,
+and reward models may all depend on $\theta\in\Theta$:
+\begin{align}
+  T &: \mathcal{S}\times\mathcal{A}\times\Theta
+      \rightarrow\Delta(\mathcal{S}),\nonumber\\
+  I &: \mathcal{S}\times\Theta
+      \rightarrow\Delta(\mathcal{O}),\nonumber\\
+  R &: \mathcal{S}\times\mathcal{A}\times\mathcal{S}\times\Theta
+      \rightarrow\mathbb{R}.
+\end{align}
+A component that is unaffected by $\theta$ is a special case
+of this formulation. In the maze-navigation experiments,
+a configuration $\theta$ remains fixed for the duration of
+an episode and identifies an environment instance
+$\mathcal{M}_{\theta}$, referred to as a \emph{level}.
+It specifies the wall layout, initial agent position,
+goal location, and other map properties.
+
+The value of a policy $\pi$ on a given level $\mathcal{M}_{\theta}$
+is defined as its expected discounted return:
+\begin{equation}
+    V_{\theta}(\pi)
+    =\mathbb{E}_{\pi,\mathcal{M}_{\theta}}\left[
+        \sum_{t=0}^{H-1}\gamma^{t}r_t
+    \right].
+    \label{eq:intro_level_value}
+\end{equation}
+By selecting different values of $\theta$, a curriculum can expose
+the same Solver to different instances of the underlying task.
+This formulation makes the choice of training levels part of the
+learning problem itself.
+
+\subsection{Unsupervised Environment Design and Regret}
+\label{sec:intro_ued_regret}
+
+UED studies how to construct a training curriculum automatically, without prescribing in
+advance which environment configurations the agent must experience.
+In its teacher--student interpretation, a \emph{Teacher} selects 
+or generates training levels, either by sampling from a predefined distribution or 
+by optimising a utility function, $U(\pi,\theta)$. A \emph{Student} then updates its 
+policy by interacting with the selected environments.
+
+Different UED approaches can be distinguished by the objective assigned to the Teacher.
+\emph{Domain Randomisation} (DR) samples environment parameters from a predefined
+distribution, often uniformly. Within the UED utility formulation, uniform random
+sampling can be associated with a constant Teacher utility:
+\begin{equation}
+    U_{\mathrm{DR}}(\pi,\theta)=C,
+    \label{eq:intro_dr_utility}
+\end{equation}
+for every policy $\pi$ and every $\theta\in\Theta$. A constant utility expresses no
+preference between levels, but does not by itself specify the sampling distribution.
+Although DR promotes exposure to varied environments, its sampling distribution
+does not adapt to the learning progress of the Student. At the
+other extreme, a worst-case adversary selects levels on which the current policy obtains
+the lowest return. In navigation tasks this may favour disconnected or otherwise
+unsolvable environments, which provide little constructive training signal
+\cite{dennis2020emergent}.
+
+Regret-based UED instead attempts to identify tasks on which better performance is
+achievable but has not yet been attained by the current policy. The Teacher's
+regret-based utility is defined as
+\begin{equation}
+    \begin{aligned}
+        U_{\mathrm{Regret}}(\pi,\theta)
+        &=\max_{\pi'\in\Pi}
+          \bigl\{V_{\theta}(\pi')-V_{\theta}(\pi)\bigr\}\\
+        &=V_{\theta}(\pi^\star_{\theta})-V_{\theta}(\pi)
+         =\operatorname{Regret}_{\theta}(\pi),
+    \end{aligned}
+    \label{eq:intro_regret}
+\end{equation}
+where $\Pi$ is the considered policy class and $\pi^\star_{\theta}$ denotes
+a policy that maximises the expected return on level $\theta$ within that class.
+The Teacher therefore assigns higher utility to levels on which a better policy
+could substantially outperform the current Solver. A minimax-regret policy solves
+\begin{equation}
+    \pi_{\mathrm{MR}}
+    \in\operatorname*{argmin}_{\pi\in\Pi}
+      \max_{\theta\in\Theta}\operatorname{Regret}_{\theta}(\pi).
+    \label{eq:intro_minimax_regret}
+\end{equation}
+This objective avoids treating every low-return environment as equally valuable: a level
+that no admissible policy can solve need not induce high regret. This distinction motivates 
+minimax-regret objectives, which seek policies whose performance is close to the best 
+achievable across all possible levels.
+
+The main difficulty is that true regret cannot generally be computed: obtaining
+$V_{\theta}(\pi^\star_\theta)$ would require solving every candidate environment
+optimally. Protagonist Antagonist Induced Regret Environment Design (PAIRED)
+\cite{dennis2020emergent} addresses this by training a second agent, the \emph{Antagonist}, and using the
+difference between its return and that of the main Student, or \emph{Protagonist}, as a
+proxy:
+\begin{equation}
+    \widehat{\operatorname{Regret}}_{\theta}^{\,\mathrm{PAIRED}}
+    =V_{\theta}(\pi_{\mathrm{A}})
+     -V_{\theta}(\pi_{\mathrm{P}}).
+    \label{eq:intro_paired_regret}
+\end{equation}
+The environment-generating adversary is rewarded when the Antagonist succeeds where the
+Protagonist struggles, making solvable but challenging environments attractive.
+
+The preceding examples show that environment-design methods can be
+examined along three complementary dimensions. \emph{Utility functions}
+define how candidate levels are scored, potentially according to the current
+policy's performance.
+\emph{Curriculum curation} determines which levels are selected, retained,
+replayed, or discarded during training. \emph{Environment generation}
+concerns how new environments are constructed or modified.
+The following subsections use these dimensions to organise the literature,
+although they are not mutually exclusive.
+
+\subsection{Utility Functions}
+\label{sec:intro_utility_functions}
+
+In addition to PAIRED's Antagonist-based proxy, practical level-selection methods
+use computationally accessible scores for ranking candidate environments. In
+level-replay approaches, commonly used criteria include \emph{Positive Value Loss}
+(PVL), which aggregates the positive part of estimated advantages, and
+\emph{Maximum Monte Carlo} (MaxMC), which compares the current value estimate
+with high returns previously achieved on a level
+\cite{jiang2021plr,jiang2021replayguided}.
+
+Sampling for Learnability (SFL) directly challenges this reliance on approximate regret. Rutherford et al.\ study settings where true regret can be calculated and find that common proxies can correlate more strongly with the current policy's success rate than with regret, favouring environments that the Student is already able to solve \cite{rutherford2024noregrets}. Rather than attempting to approximate an optimal policy, SFL measures how consistently the current policy succeeds on a candidate level. For binary success or failure, its utility is
+\begin{equation}
+    L_\pi(\theta)=p_\pi(\theta)\bigl(1-p_\pi(\theta)\bigr),
+    \label{eq:intro_learnability}
+\end{equation}
+where $p_\pi(\theta)$ is the success probability on level $\theta$. Its empirical estimate is denoted by $\widehat p_\pi(\theta)$. The score
+is greatest at $p_\pi(\theta)=0.5$ and tends to zero on levels that are nearly always
+solved or failed. SFL estimates this quantity through repeated policy rollouts on
+sampled levels and selects those providing an intermediate, potentially informative
+challenge. Its simplicity and empirical performance make SFL a central
+reference for this thesis. However, \emph{learnability is a selection
+heuristic}: it does not directly measure how much the Solver will improve after training
+on the selected level, and it cannot on its own distinguish a never-mastered task from a
+previously mastered one that has been forgotten.
+
+Recent approaches investigate complementary ways of estimating environment
+utility. One direction seeks to improve regret approximations. DEGen
+introduces \emph{Maximised Negative Advantage} (MNA) as an alternative
+regret proxy, alongside a denser reward signal for learned environment
+generators \cite{mead2025degen}. TRACED incorporates transition-prediction
+error into regret approximation and introduces \emph{Co-Learnability} to
+account for relationships between tasks \cite{cho2026traced}.
+
+A second direction considers criteria beyond regret. CENIE
+introduces an environment-novelty measure based on the coverage of
+state--action distributions encountered by the Student, complementing
+regret-based curriculum design \cite{teoh2024cenie}.
+
+Finally, other methods seek to relate environment utility more closely
+to the consequences of policy training. \emph{Marginal Benefit} considers
+improvements in generalised policy performance associated with training
+on an environment \cite{li2025marginal}, whereas PACE scores candidate
+levels through the magnitude of a provisional policy-parameter update
+\cite{yuan2026pace}. These approaches aim to move beyond relying
+exclusively on regret or difficulty proxies, although a large estimated
+utility or parameter update does not necessarily guarantee improved
+generalisation.
+
+\subsection{Curriculum Curation}
+\label{sec:intro_curriculum_curation}
+
+Beyond estimating environment utility, a curriculum must determine which levels to
+retain and revisit during training. Prioritised Level Replay (PLR) is a
+foundational approach to this problem \cite{jiang2021plr}. Instead of always training
+on newly drawn levels, PLR maintains a finite buffer containing levels encountered
+during exploration. Each level is assigned a score based on the current Student, often
+using PVL or MaxMC, and is sampled for subsequent training with a priority that
+combines its score with \emph{staleness}, i.e., the time elapsed since it was last
+revisited. This mechanism allows the distribution of training experience to change with
+the policy, while retaining previously discovered challenging configurations. It also
+avoids requiring a separately trained neural Teacher to construct every training level.
+
+Jiang et al. \cite{jiang2021replayguided} place replay-based curriculum methods within
+the broader Dual Curriculum Design (DCD) framework, which distinguishes the
+generation of new levels from the curation of previously encountered ones. Building on
+this perspective, they introduce Robust PLR, which separates level evaluation
+from policy optimisation. Newly sampled levels can be evaluated for admission to the
+replay buffer without updating the Student, while policy updates are performed only on
+selected replayed levels.
+
+Subsequent work illustrates that curation also affects generalisation beyond the
+training distribution. DRED studies how adaptive level selection can distort
+this distribution and introduces a data-regularised generative approach to reduce such
+shifts \cite{garcin2024dred}. PACE combines parameter-change scoring with a
+staleness-aware replay buffer \cite{yuan2026pace}. Outside regret-based UED,
+Teacher--Student Curriculum Learning (TSCL) uses observed progress or regression
+to select among tasks \cite{matiisen2020tscl}. Together, these works motivate a
+distinction central to our experiments: selecting levels near the current
+frontier and preserving competencies that were acquired earlier are related but
+not identical objectives.
+
+\subsection{Environment Generation}
+\label{sec:intro_generation_search}
+
+A replay buffer can only curate environments that have already been discovered. In
+large combinatorial design spaces, random sampling may rarely produce levels with
+the properties needed to challenge a competent Student. Environment generation
+methods address this limitation by constructing or modifying candidate levels
+rather than relying exclusively on random sampling.
+
+PAIRED, introduced above, trains a level-designing adversary using reinforcement
+learning. This makes the training environment distribution responsive to the
+Student's performance, but introduces an additional optimisation problem. Feedback
+on a generated level depends on the other agents' subsequent performance,
+which delays feedback and complicates credit assignment. The learning
+process is also non-stationary as the participating
+agents evolve. Mediratta et al.\ subsequently investigate methods for stabilising
+learned-adversary UED \cite{mediratta2023stabilizing}.
+
+Adversarially Compounding Complexity by Editing Levels (ACCEL) offers a
+different solution to the limitations of random search and directly learned generation
+\cite{parkerholder2022accel}. It builds on replay-based curation but adds an
+evolutionary mechanism: selected high-value levels can become \emph{parent levels},
+from which new candidates are produced by applying small, local edits. These edited
+candidates are evaluated using the Student and can enter the curated curriculum if they
+remain informative. By reusing promising levels as starting points, ACCEL explores
+nearby environment structures instead of repeatedly constructing candidates from
+scratch.
+
+Several subsequent approaches investigate different representations and search
+mechanisms. CLUTR (Curriculum Learning via Unsupervised Task Representation Learning) 
+separates task representation learning from curriculum optimisation. It first pretrains a 
+recurrent variational autoencoder on randomly generated environments, then trains a 
+regret-based Teacher to select tasks in the learned latent space while keeping the decoder 
+fixed \cite{azad2023clutr}. 
+ADD guides a diffusion-based generator using estimated regret \cite{chung2024add}, 
+while DEGen revisits reward density for an adversarial generator \cite{mead2025degen}.
+
+Beyond UED, the Procedural Content Generation (PCG) literature investigates methods for 
+producing environments with desired structural properties, without necessarily considering 
+their usefulness for training a particular Solver. Mutation Models learn to imitate 
+evolutionary level-editing processes, enabling efficient generation without repeatedly 
+executing the underlying search procedure \cite{khalifa2022mutation}.
+
+Procedural Content Generation via Reinforcement Learning (PCGRL) instead formulates level 
+generation as a reinforcement learning problem, training an agent to modify environments 
+according to predefined design objectives \cite{khalifa2020pcgrl}. Subsequent work introduces 
+controllable generation conditioned on target properties \cite{earle2021controllable}, 
+while PCGRL+ extends this framework through GPU-accelerated training, improved scalability, 
+and investigations of generalisation across map sizes \cite{earle2024pcgrlplus}.
+
+\section{Contributions}
+\label{sec:intro_contributions}
+The principal contributions of this thesis are organised into four experimental
+investigations:
+
+\begin{enumerate}
+    \item \textbf{Curriculum Curation and Forgetting-Aware Replay.}
+    We investigate a multi-band curriculum combining learning, forgetting-aware
+    consolidation, and limit testing. Relative to SFL, the Learning Bands variants
+    with Consolidation achieve higher observed average and lower-tail success on
+    the tested maze distribution. The ablations suggest that forgetting-aware
+    replay accounts for most of this benefit; explicit limit testing shows no
+    consistent independent advantage.
+
+    \item \textbf{Learnability-Guided Level Editing.}
+    We investigate local search and geometric edits selected using
+    feedback from the current Solver. Guided search can identify
+    promising changes in estimated learnability, but repeated
+    evaluation is costly and noisy. Online interventions do not
+    establish a robust downstream improvement over their tested
+    curriculum baselines.
+
+    \item \textbf{Controllable Environment Generation.}
+    We implement and calibrate a procedural Generator that constructs
+    mazes conditioned on individual structural requests. Four
+    construction families support 48 targets across shortest-path
+    length, cycles, dead ends, junctions, and wall density.
+    Independent structural tests measure target coverage,
+    direct-proposal hit rates, generation attempts, validity,
+    and wall-layout diversity. These results establish an
+    operational structural interface, not downstream
+    Solver benefit.
+
+    \item \textbf{Adaptive Teacher--Generator--Solver with Consolidation.}
+    We develop a modular framework combining adaptive structural target
+    selection, procedural generation, and learnability-based screening.
+    The adaptive Teacher improves robustness over a baseline that selects
+    structural targets uniformly. Integrating forgetting-aware Consolidation
+    further improves performance on the most difficult levels.
+
+\end{enumerate}

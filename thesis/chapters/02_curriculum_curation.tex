@@ -1,0 +1,657 @@
+% !TeX root = ../main.tex
+\chapter{Curriculum Curation through Learning Bands}
+\label{chap:curriculum_curation}
+
+The first experimental question of this thesis is how to select the environments on
+which a reinforcement-learning agent should train. Even when the distribution of
+sampled mazes is fixed, the subset used for policy updates can affect the resulting
+policy. We first investigate \emph{Learning Bands}, an extension of Sampling for
+Learnability (SFL) \cite{rutherford2024noregrets} that separates frontier learning,
+limit testing and the consolidation of previously learned levels. The resulting
+ablation studies motivate a second investigation: how should the curriculum
+prioritise levels on which the Solver's performance has declined since an earlier
+encounter?
+    
+\section{Experimental Setup}
+\label{sec:curation_experimental_setup}
+
+We introduce only the environment, Solver and evaluation definitions needed for the
+present experiments. Later chapters reuse these definitions where appropriate and
+introduce generator-specific measurements when required.
+
+\subsection{Maze Environment and Navigation Task}
+\label{sec:curation_environment}
+
+The experiments use the JaxUED implementation of a partially observable, MiniGrid-style
+Maze environment \cite{coward2024jaxued}. A level $\theta$ defines walls and
+traversable cells, an initial agent position and orientation, and a goal. The reference
+sampler uses $13\times13$ grids and draws 60 wall positions with replacement, so the number of distinct wall cells can be smaller than 60. The Solver observes a
+normalised local $5\times5\times3$ view and orientation features, not the entire maze.
+Because previously visited junctions may fall outside its current view, recurrent memory
+enables the Solver to use information from earlier observations during navigation.
+
+The relevant Maze navigation operations are turning left, turning right and
+moving forward. A successful episode reaches the goal before the reference
+250-step horizon. The reward for reaching the goal decreases with completion time according
+to $1-0.9t/250$ at completion step $t$, while intermediate navigation rewards
+are zero. The reward favours successful and faster completion.
+
+\subsection{Recurrent Solver and PPO Training}
+\label{sec:curation_solver}
+
+The Solver is a recurrent actor--critic trained with Proximal Policy Optimisation
+(PPO) \cite{schulman2017ppo}. A convolution with 16 filters of size $3\times3$ processes
+the visual observation; orientation features are combined with its representation before
+an LSTM containing 256 units. Separate actor and critic heads use intermediate layers of
+32 units. PPO optimises the policy through a clipped surrogate objective and trains
+the value function using a separate value loss. Advantage estimates for policy updates
+are computed using Generalised Advantage Estimation (GAE) \cite{schulman2016gae}.
+
+Table~\ref{tab:curation_ppo} summarises the training and candidate-screening
+configuration.
+
+\begin{table}[H]
+\centering\small
+\caption{Reference Solver optimisation and curriculum-screening configuration
+used by the SFL/Bands experiments and the Replay Ranking Ablation.}
+\label{tab:curation_ppo}
+\begin{tabular}{@{}p{0.65\linewidth}r@{}}
+\toprule
+Parameter & Value \\
+\midrule
+Parallel training environments & 256 \\
+Steps per PPO rollout & 256 \\
+Optimisation epochs / minibatches & 4 / 4 \\
+Initial learning rate; annealed & $2.5\times10^{-4}$ \\
+Discount factor $\gamma$ & 0.99 \\
+GAE parameter $\lambda$ & 0.95 \\
+PPO clipping parameter & 0.04 \\
+Value-loss coefficient & 0.5 \\
+Entropy coefficient & 0 \\
+Maximum gradient norm & 0.5 \\
+Curriculum refresh interval & 100 PPO updates \\
+Fresh candidates per refresh & $5\times5{,}000$ \\
+Selected pool size & 1,000 \\
+Training actors: selected / fresh & 128 / 128 \\
+Candidate-screening rollout horizon & 2,000 steps \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+One PPO update collects $256\times256=65{,}536$ actor transitions, so a block
+of 100 updates comprises $6{,}553{,}600$ transitions. The nominal full-run target
+is $3\times10^8$ transitions, but training proceeds in complete 100-update blocks.
+The evaluated reference policies complete 45 blocks (4,500 updates),
+corresponding to 294,912,000 PPO actor transitions.
+
+Every 100 updates, the curriculum is refreshed and a pool of 1,000 selected
+level slots is assembled. These are slots in a curriculum pool, not parallel
+training environments; the same level may occupy more than one slot. During
+the ensuing training block, 128 of the 256 parallel environments draw with
+replacement from this pool, while the other 128 draw fresh random levels.
+Thus, curriculum allocation percentages refer to the selected pool rather
+than to all training environments or the total PPO experience. Moreover,
+matching PPO actor steps does not match the additional policy inference
+spent screening fresh and buffered levels.
+
+\subsection{Success, Learnability, and Robustness Evaluation}
+\label{sec:curation_metrics}
+
+For policy $\pi$ and level $\theta$, write $p_\pi(\theta)$ for the probability of
+reaching the goal. If $N_\theta$ episodes have been observed, the empirical success
+estimate is
+\begin{equation}
+  \widehat p_\pi(\theta)
+  =\frac{1}{N_\theta}
+   \sum_{j=1}^{N_\theta}
+      \mathbf{1}\{\text{episode }j\text{ succeeds on }\theta\}.
+  \label{eq:curation_success}
+\end{equation}
+The learnability estimate is
+\begin{equation}
+  \widehat L_\pi(\theta)
+  =\widehat p_\pi(\theta)\bigl[1-\widehat p_\pi(\theta)\bigr],
+  \label{eq:curation_learnability}
+\end{equation}
+as introduced theoretically in Equation~\eqref{eq:intro_learnability}. It is a proxy for
+uncertainty of binary outcomes, not an estimate of the policy improvement caused by
+training on the level.
+
+Two evaluation settings must be distinguished. During curriculum screening,
+the policy interacts with each candidate over a 2,000-step rollout horizon.
+This does not correspond to 2,000 independent episodes per level.
+
+For held-out evaluation of SFL, Learning Bands, and the Replay Ranking
+Ablation, ten parallel actors are assigned to each level, with a 250-step
+horizon and automatic episode replay.
+An actor may complete more than one episode; the success estimate aggregates
+completed outcomes, rather than requiring exactly ten completed episodes per level.
+
+For the final held-out evaluations, we separately generate fixed
+collections of 100,000 Maze levels with the same $13\times13$ geometry,
+60-draw wall-sampling configuration and procedural level generator used to
+sample training candidates. We retain only structurally solvable
+levels. The test mazes therefore belong to the same procedural
+family, conditional on solvability, rather than forming a
+distinct out-of-distribution benchmark or necessarily matching
+the unfiltered training distribution. Within each study the
+methods share one identical held-out collection; the SFL/Bands
+and Replay Ranking studies use different collections.
+
+For a held-out collection of $M$ levels, $\Theta=\{\theta_1,\ldots,\theta_M\}$, we
+define mean success as
+\begin{equation}
+  \widehat W(\pi;\Theta)
+  =\frac{1}{M}\sum_{i=1}^{M}
+             \widehat p_\pi(\theta_i).
+  \label{eq:curation_mean_success}
+\end{equation}
+The failure rate is $1-\widehat W$. Near perfect performance, a seemingly small absolute
+gain in success can correspond to a substantial relative reduction in failures.
+
+Robustness is evaluated through \emph{independently scored lower-tail
+success}. For the $M$ evaluation levels defined above, let $q\in(0,1]$
+denote the fraction of levels considered and let
+$K_q=\max(1,\lfloor qM\rfloor)$ be the number selected.
+For each policy $\pi$, the first evaluation pass (rollout seed 0)
+ranks the levels by estimated success rate.
+Let $I_q^{\mathrm{rank}}(\pi)$ denote the indices of the
+$K_q$ lowest-scoring levels. A second, independent evaluation
+pass (rollout seed 1) scores those levels:
+\begin{equation}
+ \widehat{\operatorname{Tail}}_q(\pi)
+ =\frac{1}{K_q}
+       \sum_{i\in I_q^{\mathrm{rank}}(\pi)}
+          \widehat p_\pi^{\mathrm{score}}(\theta_i).
+ \label{eq:curation_tail}
+\end{equation}
+This independent scoring avoids reusing the same noisy sample to both
+identify and evaluate difficult levels. However, noisy rankings, ties,
+and policy-specific worst-level subsets still limit the interpretation
+of the resulting lower-tail estimates.
+
+The unit of independent training replication is the seed, not the level or
+the evaluation actor. We report mean performance and sample standard deviations
+across five independent training seeds. Within each experimental study, pairwise
+contrasts among curriculum variants are summarised using seed-level differences
+and nominal 95\% paired $t$ confidence intervals for mean success
+and independently scored worst-1\% success. Given the small number of seeds,
+these intervals should be interpreted cautiously. They are not adjusted for
+multiple comparisons, so the analyses remain exploratory.
+
+\section{Sampling for Learnability}
+\label{sec:curation_sfl}
+
+\subsection{Learnability-Based Level Selection}
+\label{sec:curation_sfl_selection}
+
+Sampling for Learnability (SFL) \cite{rutherford2024noregrets} is the reference
+curriculum used in this study. At every selection cycle, SFL draws a pool of
+randomly generated levels, evaluates their success rates with the current Solver
+and ranks them by the estimated learnability in
+Equation~\eqref{eq:curation_learnability}. The highest-scoring candidates are
+retained for the next training block, while other training environments continue
+to receive fresh random levels. The pool size, evaluation horizon and
+refresh frequency are those specified in Table~\ref{tab:curation_ppo}.
+
+This procedure selects the most informative available levels rather
+than generating levels to meet a target difficulty. If the candidate pool
+contains few levels near intermediate success probability, even its
+highest-ranked levels can lie far from the desired learning frontier.
+
+\subsection{Limitations of Current Learnability}
+\label{sec:curation_sfl_protocol}
+
+SFL uses the Solver's current success estimate. It does not distinguish
+a level whose success has always been 0.5 from a level previously solved with
+probability 0.9 that has declined to 0.5: both currently have learnability
+0.25. More severe regression can be even less visible to this criterion:
+a decline from success 0.9 to zero reduces learnability from 0.09 to zero.
+Consequently, current learnability alone cannot identify whether the Solver
+has lost competence on a previously encountered level. This limitation
+motivates a separate consolidation mechanism.
+
+\section{Learning Bands}
+\label{sec:curation_bands}
+
+\subsection{Limit Testing, Learning, and Consolidation Bands}
+\label{sec:curation_bands_roles}
+
+Learning Bands separates three complementary objectives. The \emph{Learning}
+band selects levels near the Solver's current learning frontier, where
+success is uncertain. \emph{Limit Testing} is intended to probe the boundary
+of the Solver's competence and expose challenges that may require skills
+not adequately exercised by its current training levels. The
+\emph{Consolidation} band revisits previously encountered
+levels on which the Solver's estimated performance has deteriorated.
+
+Limit Testing is therefore a functional objective, not intrinsically the
+selection of slightly harder levels. In the particular implementation
+evaluated here, however, both fresh-level bands use a simple distance-to-target
+heuristic:
+\begin{equation}
+  d_{\mathrm{learn}}(\theta)
+    = \left|\widehat p_{\mathrm{current}}(\theta)-0.5\right|,
+  \qquad
+  d_{\mathrm{limit}}(\theta)
+    = \left|\widehat p_{\mathrm{current}}(\theta)-0.3\right|.
+  \label{eq:curation_band_distances}
+\end{equation}
+Here $d_{\mathrm{learn}}$ and $d_{\mathrm{limit}}$ are the absolute
+deviations of a fresh level's estimated current success rate from the
+respective targets, 0.5 and 0.3. Candidates with smaller distances are
+prioritised. The chosen limit target seeks more challenging but potentially
+solvable levels; it is only one operationalisation of limit testing.
+Moreover, a selector cannot achieve the target if the random candidate
+pool lacks suitable levels.
+
+\subsection{Forgetting Detection and Replay Buffer}
+\label{sec:curation_forgetting}
+
+The Consolidation mechanism records levels that the Solver has previously
+handled successfully enough to make subsequent deterioration meaningful.
+A level is eligible for insertion into the replay buffer when its
+estimated success at insertion satisfies
+\begin{equation}
+  0.6 \leq \widehat p_{\mathrm{old}}(\theta) \leq 0.95.
+  \label{eq:curation_buffer_insertion}
+\end{equation}
+The buffer is append-only: it has no explicit capacity limit, eviction
+policy or routine revision of the stored insertion-time estimate.
+Its entries need not represent distinct maze topologies.
+
+When an entry is re-evaluated, the estimated forgetting score is
+\begin{equation}
+  \widehat F(\theta)
+   = \widehat p_{\mathrm{old}}(\theta)
+     - \widehat p_{\mathrm{current}}(\theta).
+  \label{eq:curation_forgetting}
+\end{equation}
+Levels with $\widehat F(\theta)>0.05$ are eligible for consolidation.
+The replay selector prioritises eligible candidates by descending
+forgetting, so larger observed decreases in success receive higher
+priority. The score is an empirical indication of performance regression,
+not proof that a particular internal skill representation has been erased;
+both success estimates are obtained from finite stochastic rollouts.
+
+To search for replay candidates, the procedure visits buffer indices
+in a random order and re-evaluates groups of up to 5,000 levels, with
+a maximum of three groups per selection cycle. It stops earlier when
+enough eligible entries have been gathered. The highest-ranked eligible entries are selected for the Consolidation
+band. If too few eligible buffered levels are available, the remaining
+Consolidation slots are filled with fresh levels whose estimated success
+probability is closest to 0.7. This fallback also applies while the
+buffer is empty. The sizes of the three bands are specified in the
+following subsection.
+
+\subsection{Band Allocation and Sampling Budget}
+\label{sec:curation_budget}
+
+\emph{Band Allocation} specifies the fraction of the selected-level
+pool assigned to Limit Testing, Learning and Consolidation,
+in that order. For example, 15--70--15 allocates 15\%, 70\% and 15\%
+of the 1,000 selected slots to the three bands, respectively.
+The ablation 0--85--15 removes Limit Testing, while 15--85--0
+removes Consolidation. These allocations are nominal: the selected
+pool supplies only half of the training environments, and fallback
+selection may change the composition of the replay slots.
+In the implementation used for the main comparison, the fresh Learning
+and Limit Testing bands are ranked independently and can select the
+same level, so distinct-level counts can differ from slot counts.
+
+\begin{table}[H]
+\centering\small
+\caption{Band Allocation in the principal non-editing curriculum
+configurations. Percentages refer to the selected-level pool.}
+\label{tab:curation_variants}
+\begin{tabular}{@{}lrrrp{0.25\linewidth}@{}}
+\toprule
+Method & Limit & Learn & Consolidation & Isolated question \\
+\midrule
+SFL & 0 & 100 & 0 & Current frontier alone \\
+Bands 15--85--0 & 15 & 85 & 0 & Limit without replay \\
+Bands 0--85--15 & 0 & 85 & 15 & Replay without limit \\
+Bands 15--70--15 & 15 & 70 & 15 & Both components \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Consolidation adds computational work because the current Solver must
+re-evaluate buffered levels; equal PPO interaction budgets therefore do
+not imply equal total screening cost.
+
+\section{Learning Bands: Results and Ablation Studies}
+\label{sec:curation_results}
+\label{sec:curation_main_bands_results}
+
+We compare SFL with three Learning Bands allocations
+(Table~\ref{tab:curation_variants}) under the common protocol of
+Section~\ref{sec:curation_experimental_setup}. All four methods are
+evaluated on the same 100,000 held-out solvable mazes from the
+reference procedural family. Table~\ref{tab:curation_bands_100k}
+summarises mean success, independently scored worst-1\% success,
+and relative failure reduction; Table~\ref{tab:curation_bands_pairwise_ci}
+reports paired differences over five training seeds.
+
+\begin{table}[H]
+\centering\small
+\caption{Final evaluation on 100,000 solvable mazes. Performance is reported as mean $\pm$ sample standard deviation across five training seeds. Tail 1\% success is independently scored on each policy’s worst 1\% of levels; failure reduction is relative to SFL.}
+\label{tab:curation_bands_100k}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Method & Success (\%) & Tail 1\% (\%) & Failure red. (\%) \\
+\midrule
+SFL & $99.7902\pm0.0477$ & $85.09\pm2.63$ & --- \\
+Bands 15--85--0 & $99.7975\pm0.0523$ & $85.38\pm3.12$ & 3.5 \\
+Bands 0--85--15 & $99.8587\pm0.0534$ & $89.50\pm3.81$ & 32.7 \\
+Bands 15--70--15 & \textbf{$99.8751\pm0.0406$} & \textbf{$90.89\pm2.65$} & 40.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Paired contrasts within the Learning Bands study on its 100k solvable-maze evaluation. Each cell gives the mean difference and its nominal 95\% paired $t$ confidence interval across five training seeds. Success differences are in percentage points (pp); intervals are unadjusted for multiple comparisons.}
+\label{tab:curation_bands_pairwise_ci}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Contrast & Mean success (pp) & Worst-1\% success (pp) \\
+\midrule
+15--85--0 $-$ SFL & $+0.0073\,[-0.0702,+0.0848]$ & $+0.29\,[-4.93,+5.51]$ \\
+0--85--15 $-$ SFL & $+0.0685\,[-0.0034,+0.1404]$ & $+4.41\,[-1.33,+10.16]$ \\
+15--70--15 $-$ SFL & $+0.0849\,[+0.0575,+0.1123]$ & $+5.81\,[+3.55,+8.06]$ \\
+0--85--15 $-$ 15--85--0 & $+0.0612\,[+0.0441,+0.0784]$ & $+4.12\,[+1.85,+6.39]$ \\
+15--70--15 $-$ 15--85--0 & $+0.0776\,[+0.0220,+0.1332]$ & $+5.52\,[+1.36,+9.67]$ \\
+15--70--15 $-$ 0--85--15 & $+0.0164\,[-0.0308,+0.0636]$ & $+1.39\,[-2.48,+5.26]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The full 15--70--15 allocation achieves the best observed
+results, with $99.8751\%$ mean success and $90.89\%$ success on the
+independently scored worst 1\% of levels. Relative to SFL, the paired
+gains are $+0.0849$ percentage points in mean success
+(nominal 95\% confidence interval $[+0.0575,+0.1123]$)
+and $+5.81$ points in worst-1\% success
+($[+3.55,+8.06]$). All five seed pairs favour the full allocation
+in mean success. Although the average gain is small near the
+success ceiling, it corresponds to a $40.5\%$ relative reduction
+in observed failure rate, from approximately $0.2098\%$ to
+$0.1249\%$, not a 40.5-point absolute success gain.
+
+The ablations indicate that the tested Limit Testing band has
+little independent support. The limit-only 15--85--0 allocation
+changes mean success by just $+0.0073$ points against SFL,
+with an interval of $[-0.0702,+0.0848]$. In contrast,
+the 0--85--15 allocation, which uses Consolidation instead of
+Limit Testing, improves mean success by $+0.0685$ points
+over SFL, although its interval $[-0.0034,+0.1404]$
+includes zero. The comparison of 0--85--15 against
+15--85--0 is particularly informative because both retain
+85\% of the pool for Learning: the former is higher by
+$+0.0612$ points in mean success
+($[+0.0441,+0.0784]$) and $+4.12$ points in
+worst-1\% success ($[+1.85,+6.39]$).
+These contrasts favour allocating some slots to
+Consolidation rather than to the tested limit-only band.
+
+Combining both bands produces the highest observed
+performance, but the further gain over Consolidation alone
+(15--70--15 minus 0--85--15) is only
+$+0.0164$ points in mean success
+($[-0.0308,+0.0636]$) and $+1.39$ points in
+worst-1\% success ($[-2.48,+5.26]$).
+Thus, the added value of the fixed $p\simeq0.3$
+Limit Testing heuristic remains unresolved. These are
+comparisons between allocations of a fixed-size
+selected pool; changing one band necessarily changes
+another band's budget.
+
+The robustness pattern extends beyond the worst-1\%
+summary in Table~\ref{tab:curation_bands_100k}.
+Figure~\ref{fig:curation_bands_100k_cvar} shows independently
+scored lower-tail success as the fraction of difficult levels
+increases. The Consolidation variants improve aggregate
+lower-tail outcomes across the displayed fractions, while
+the limit-only variant remains close to SFL.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth,keepaspectratio]{figures/curriculum_bands_100k_cvar.pdf}
+\caption{Independently scored success rate against the worst fraction of levels
+on the common 100k solvable-maze evaluation. Curves show the mean across five
+training seeds; rollout seed 0 selects each policy's lowest-success levels,
+and rollout seed 1 scores them. Shaded areas denote one standard deviation
+across the five training seeds. Higher values indicate stronger lower-tail
+performance.}
+\label{fig:curation_bands_100k_cvar}
+\end{figure}
+
+The smallest tails warrant caution: the worst 0.1\% of a
+100k collection contains only 100 level identities per
+policy, and estimated rankings, ties, and rollout noise
+affect the resulting scores. Confidence intervals in
+Table~\ref{tab:curation_bands_pairwise_ci} are nominal,
+based on just five training seeds, and unadjusted for
+multiple exploratory contrasts.
+
+\paragraph{Candidate Supply Analysis.}
+The original 15--70--15 training traces reveal how the fixed candidate
+pool supplies levels as the Solver improves.
+Figure~\ref{fig:curation_bands_selection_supply} reports
+selection-time diagnostics, not held-out evaluations.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth,keepaspectratio]
+{figures/curriculum_bands_selection_supply.pdf}
+\caption{Selection-supply diagnostics for the five original 15--70--15
+training runs (45 curriculum refreshes each). Panel (a) shows the mean
+absolute difference between the estimated success of selected fresh
+levels and the requested targets of 0.3 (Limit Testing) and 0.5
+(Learning). Panel (b) shows the estimated proportion of the complete
+1,000-slot selected pool with success below 0.2 or above 0.8, versus
+the proportion near the learning frontier (0.4--0.6). The latter
+fractions are approximated from 32-bin logged histograms, including
+replay slots. Lines are averages across five training seeds; shaded
+areas indicate one between-seed sample standard deviation.}
+\label{fig:curation_bands_selection_supply}
+\end{figure}
+
+\section{Replay Ranking Ablation}
+\label{sec:curation_replay_ranking}
+
+The preceding findings suggest that revisiting levels with degraded performance can
+improve the Solver's robustness. They do not determine how the forgetting-eligible
+levels should be ordered. The Replay Ranking Ablation isolates this question
+within the 0--85--15 curriculum. It retains 850 learning slots and 150 replay slots, with no
+limit-testing band. Excluding Limit Testing avoids introducing another variable
+into the comparison of the three replay-ranking criteria.
+
+\subsection{Forgetting-Based Eligibility and Ranking Criteria}
+\label{sec:curation_replay_ranking_criteria}
+
+The experiment uses the same stored reference $\widehat p_{\mathrm{old}}$ and current
+estimate $\widehat p_{\mathrm{current}}$ defined in
+Section~\ref{sec:curation_forgetting}. Every method first applies the eligibility
+condition $\widehat F>0.05$; only eligible entries are ranked. The three scores are
+\begin{align}
+ S_{\mathrm{F\_MAX}}(\theta)
+   &=\widehat F(\theta), \label{eq:curation_fmax}\\
+ S_{\mathrm{CURRENT\_L}}(\theta)
+   &=\widehat L_{\mathrm{current}}(\theta), \label{eq:curation_currentl}\\
+ S_{\mathrm{DELTA\_L}}(\theta)
+   &=\widehat L_{\mathrm{current}}(\theta)
+      -\widehat L_{\mathrm{old}}(\theta).
+      \label{eq:curation_deltal}
+\end{align}
+They respectively prioritise the largest observed performance decline,
+the highest current learnability score, and the largest
+increase in the learnability score relative to its previously recorded value.
+
+
+\subsection{Evaluation Protocol}
+\label{sec:curation_replay_ranking_protocol}
+
+The three ranking methods were each trained with five independent seeds, using
+the shared Solver and curriculum protocol described in
+Section~\ref{sec:curation_experimental_setup}. In particular, F\_MAX was
+trained again alongside CURRENT\_L and DELTA\_L rather than taking its
+results from the previous Bands comparison.
+
+All policies were evaluated on the same 100k solvable-maze collection, using
+the held-out metrics and independent-rollout tail procedure defined in
+Section~\ref{sec:curation_metrics}. This collection differs from the 100k set used in
+Section~\ref{sec:curation_results}; comparisons between those studies
+must therefore not be treated as paired evaluations. As in the earlier
+study, the results concern held-out solvable mazes from the defined
+procedural family, not a separate out-of-distribution benchmark.
+
+\subsection{Performance, Robustness, and Sample Efficiency}
+\label{sec:curation_replay_ranking_results}
+
+\paragraph{Final Held-Out Performance.}
+Table~\ref{tab:curation_replay_ranking_results} reports mean success,
+independently scored worst-1\% success and the relative reduction in failure rate.
+The F\_MAX ranking is the within-study reference for the final column.
+
+\begin{table}[H]
+\centering\small
+\caption{Replay Ranking Ablation on 100,000 solvable mazes. Performance is mean $\pm$ sample standard deviation across five training seeds. Tail 1\% success is independently scored; failure reduction is relative to F\_MAX.}
+\label{tab:curation_replay_ranking_results}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Method & Success (\%) & Tail 1\% (\%) & Failure red. (\%) \\
+\midrule
+F\_MAX & $99.8342\pm0.0518$ & $88.06\pm3.51$ & --- \\
+DELTA\_L & $99.8624\pm0.0547$ & $89.89\pm3.62$ & 17.0 \\
+CURRENT\_L & \textbf{$99.8729\pm0.0284$} & \textbf{$90.62\pm1.83$} & 23.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Paired contrasts within the Replay Ranking Ablation study on its 100k solvable-maze evaluation. Each cell gives the mean difference and its nominal 95\% paired $t$ confidence interval across five training seeds. Success differences are in percentage points (pp); intervals are unadjusted for multiple comparisons.}
+\label{tab:curation_replay_pairwise_ci}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Contrast & Mean success (pp) & Worst-1\% success (pp) \\
+\midrule
+DELTA\_L $-$ F\_MAX & $+0.0282\,[-0.0214,+0.0778]$ & $+1.83\,[-1.24,+4.90]$ \\
+CURRENT\_L $-$ F\_MAX & $+0.0387\,[-0.0098,+0.0872]$ & $+2.56\,[-0.58,+5.71]$ \\
+CURRENT\_L $-$ DELTA\_L & $+0.0105\,[-0.0275,+0.0485]$ & $+0.73\,[-1.92,+3.38]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:curation_replay_pairwise_ci} reports the corresponding paired contrasts for all
+three replay-ranking criteria.
+
+CURRENT\_L achieves the highest observed mean success. Relative to
+F\_MAX, its mean-success improvement is only 0.0387 percentage points, but it
+corresponds to a 23.3\% reduction in the already small mean failure rate.
+At the worst 1\% of levels, CURRENT\_L exceeds F\_MAX by approximately
+2.56 percentage points. However, the nominal 95\% paired $t$ intervals
+for the principal contrasts in Table~\ref{tab:curation_replay_pairwise_ci}
+include zero. These exploratory results do not establish a reliable
+winner among the three replay-ranking criteria.
+
+\paragraph{Lower-Tail Robustness.}
+Figure~\ref{fig:curation_replay_ranking_cvar} shows the independently
+scored success rate as the fraction of the most difficult levels varies.
+
+
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth,keepaspectratio]{figures/curriculum_replay_ranking_100k_cvar.pdf}
+\caption{Independent-rollout success rate on the worst fraction of
+levels in the Replay Ranking Ablation. One rollout selects the
+low-success identities and another scores them, following
+Equation~\eqref{eq:curation_tail}. Curves show the mean across five
+training seeds; shaded areas indicate one between-seed standard
+deviation, not confidence intervals.}
+\label{fig:curation_replay_ranking_cvar}
+\end{figure}
+
+CURRENT\_L has the highest aggregate lower-tail success at all displayed
+fractions, with DELTA\_L generally between CURRENT\_L and F\_MAX.
+This pattern suggests that learnability, used by SFL to select fresh
+levels, may also be useful for ranking previously encountered levels
+on which the Solver's performance has deteriorated. However, all
+three methods first apply the same forgetting-eligibility filter,
+and the paired confidence intervals include zero. These results
+therefore motivate learnability-based replay prioritisation without
+establishing a reliable advantage for CURRENT\_L.
+
+\paragraph{PPO-Step Sample Efficiency.}
+Figure~\ref{fig:curation_replay_ranking_efficiency} compares the
+independently scored worst-1\% success at the four available policy
+checkpoints (approximately 79, 151, 223 and 295 million PPO
+transitions). This analysis uses a common 10k held-out
+collection, distinct from the 100k set of the final comparison.
+The curves describe saved milestones rather than a continuously
+measured learning trajectory.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth,keepaspectratio]
+{figures/curriculum_replay_ranking_sample_efficiency_cvar.pdf}
+\caption{Independently scored success on the worst 1\% of levels
+across four saved PPO checkpoints on a common 10k maze collection. Points
+show means across five training seeds and error bars represent
+between-seed standard deviation.}
+\label{fig:curation_replay_ranking_efficiency}
+\end{figure}
+
+The intermediate evaluations suggest faster gains in lower-tail
+performance with CURRENT\_L than with F\_MAX, especially before
+success saturates. However, differences are not statistically
+conclusive with five training seeds. Moreover, matching PPO
+environment transitions does not account for the additional
+policy evaluations required by replay selection, so this is
+\emph{PPO-step sample efficiency}, not demonstrated total
+compute efficiency.
+
+\section{Discussion: Limitations of Sampling-Based Curricula}
+\label{sec:curation_discussion}
+
+The Learning Bands experiments show that extending SFL with
+Consolidation can improve performance on held-out solvable mazes,
+particularly on the most difficult levels. The full 15--70--15
+curriculum achieved higher mean and lower-tail success than SFL,
+while the ablations suggest that Consolidation accounts for most
+of the observed improvement. The additional contribution of the
+tested Limit Testing band remains uncertain.
+The forgetting-aware Consolidation mechanism is subsequently
+integrated into TGS in Chapter~\ref{chap:teacher_generator_solver}.
+The earlier ablations motivate this choice; the final integrated
+configuration retains the learning and consolidation objectives,
+without introducing a dedicated Limit Testing band.
+
+The selection traces illustrate how curriculum curation depends
+on the available environments.
+Across five training seeds, the mean absolute deviation of the
+selected levels from their target success rate rises between the
+first and final thirds of training from 0.035 to 0.272 for Limit
+Testing and from 0.071 to 0.422 for Learning
+(Figure~\ref{fig:curation_bands_selection_supply}). In the complete
+selected pool, the approximate share of levels with estimated
+success below 0.2 or above 0.8 increases from 3.6\% to 71.4\%.
+Thus, despite screening 25,000 fresh candidates at each refresh,
+the fixed sampling procedure increasingly fails to supply enough
+levels near the intended targets. Consolidation still fills its
+replay allocation with forgetting-eligible buffered levels in the
+later training phases, but replay cannot produce new challenges.
+These observations establish a sampling limitation under the tested
+budget, not the absence of informative levels from the full
+procedural distribution.
+
+This limitation motivates moving beyond environment selection towards
+environment generation. Rather than relying exclusively on sampling
+and ranking existing levels, Chapter~\ref{chap:level_editing}
+investigates whether local editing and guided search can transform
+mazes into more informative training environments.

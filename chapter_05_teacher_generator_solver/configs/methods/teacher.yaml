@@ -1,0 +1,4 @@
+method: teacher
+teacher: adaptive
+mixed_targets: false
+replay: false

@@ -1,0 +1,492 @@
+% !TeX root = ../main.tex
+\chapter{Learnability-Guided Level Editing}
+\label{chap:level_editing}
+
+\section{Motivation for Level Editing}
+\label{sec:editing_motivation}
+
+Chapter~\ref{chap:curriculum_curation} showed that Learning Bands,
+particularly the variants with Consolidation, can improve performance on
+held-out mazes from the same procedural family relative to SFL. It also identified a practical limitation of the
+fixed candidate sampler. As training progressed, the selected fresh
+Learning and Limit Testing levels increasingly deviated from their
+requested success-rate targets, despite screening 25,000 fresh mazes
+at each curriculum refresh
+(Figure~\ref{fig:curation_bands_selection_supply}).
+This does not show that informative mazes are absent from the full
+procedural distribution; it shows that selection under the tested
+sampling budget increasingly failed to find suitable fresh levels.
+Replay can revisit previously discovered challenges but cannot
+construct new ones.
+
+This chapter investigates whether local level editing can
+expand that pool. Instead of sampling a completely new maze, an
+editor modifies the geometry of an existing one and uses feedback
+from the current Solver to decide whether the result is more
+informative. In the partially observable MiniGrid mazes considered
+here, small changes to walls can alter both path structure and
+the behaviour required to reach the goal. The question is whether
+such changes can be selected deliberately rather than at random.
+This approach is related to evolutionary environment design,
+including ACCEL \cite{parkerholder2022accel}, but focuses on
+controlled local mutations and their educational utility.
+
+We distinguish two questions. First, can search identify
+modifications that increase the estimated learnability of a level?
+Second, does inserting these modifications into an actual
+curriculum improve the trained Solver? This distinction is essential:
+increasing a level's estimated learnability for a frozen Solver
+does not necessarily improve the policy obtained after
+subsequent training.
+
+\section{Learnability-Guided Search}
+\label{sec:editing_methodology}
+
+\subsection{Edits, Validity, and Feedback}
+\label{sec:editing_mutations}
+
+Each maze level $\theta$ specifies a wall layout, an agent
+starting position and orientation, and a goal. A local mutation
+flips an eligible cell between wall and empty space, preserving
+the start and goal. Candidate procedures differ in how many
+cells they edit, how they combine successive edits, and
+whether they search among several alternatives before
+choosing a descendant. Reachability checks are important:
+blocking the only route to the goal creates an unsolvable
+maze, not a productive learning challenge. The experiments
+therefore enforce or audit structural validity separately
+from difficulty.
+
+For a fixed Solver policy $\pi$, let $p_\pi(\theta)$ denote
+its success probability on $\theta$. As introduced in
+Section~\ref{sec:curation_metrics}, we use the learnability
+proxy $L_\pi(\theta)=p_\pi(\theta)[1-p_\pi(\theta)]$,
+which is maximised when $p_\pi(\theta)=0.5$.
+A convenient equivalent ranking objective is the
+distance from this target. Given an original level
+$\theta$ and an edited level $\theta'$, define
+\begin{equation}
+\Delta E =
+\bigl|\widehat p_\pi(\theta)-0.5\bigr|
+-
+\bigl|\widehat p_\pi(\theta')-0.5\bigr|,
+\label{eq:editing_delta_e}
+\end{equation}
+and, when the difference in proxy values is needed,
+\begin{equation}
+\Delta L =
+\widehat p_\pi(\theta')\bigl[1-\widehat p_\pi(\theta')\bigr]
+-
+\widehat p_\pi(\theta)\bigl[1-\widehat p_\pi(\theta)\bigr].
+\label{eq:editing_delta_l}
+\end{equation}
+Positive values indicate a level estimated to be
+closer to the learning frontier. These are properties
+of the level relative to the evaluated policy,
+not measures of subsequent PPO learning progress.
+
+The success rate is not known exactly; it is estimated from
+a finite number of Solver episodes. For $N$ independent
+binary outcomes, $\widehat p_\pi$ has standard error
+$\sqrt{p_\pi(1-p_\pi)/N}$, which is largest near the
+learning frontier. At $p_\pi=0.5$, ten episodes give
+a standard error of approximately $0.158$, and thirty
+give approximately $0.091$. With a stochastic policy, repeated rollouts on the same
+partially observable maze can yield different outcomes;
+correlations between rollouts, if present, would require
+a different uncertainty estimate.
+These fluctuations affect both $\widehat p_\pi$ and the
+derived learnability score, especially when candidates
+have similar underlying success probabilities.
+
+Selection must therefore be distinguished from evaluation.
+\emph{Screening} ranks proposed mutations using a limited
+episode budget; fresh \emph{confirmation} rollouts
+then re-evaluate the selected candidate. Choosing the
+maximum among many noisy screening scores introduces
+selection bias. Although confirmation is independent
+of screening, selecting mutations for acceptance using
+their confirmation scores can introduce further bias:
+the same scores are not an independent post-acceptance
+estimate of improvement.
+
+\subsection{Local Search and Editing Strategies}
+\label{sec:editing_offline_search}
+
+The following offline studies investigate complementary
+questions using frozen Solver policies. Their source
+cohorts, checkpoints, and search protocols are not
+identical, so their numerical results should not be
+treated as a single controlled benchmark.
+
+We examined how to organise sequential search and
+which source levels to edit. In this setting, a
+\emph{parent} is a partially edited
+maze from which further modifications are
+proposed. The \emph{selection horizon}
+determines when candidate parents are ranked
+and chosen for further editing, rather than
+the total number of edits. All three variants
+allowed up to 15 edits under a matched
+screening budget: H3 selected parents at
+depths 3, 6, 9, 12, and 15; H6 at depths
+6, 12, and 15; and H15 selected only after
+complete 15-edit sequences. Across 80 source
+mazes and four search seeds, the confirmed
+mean $\Delta E$ values were $0.146$, $0.163$,
+and $0.165$, respectively. The differences
+did not establish a reliable advantage for
+any selection horizon.
+
+The next question was whether editing should
+start from levels the Solver has nearly mastered,
+or from levels that remain imperfectly solved.
+A separate study compared \emph{promising}
+sources, with screened success rates of
+$0.7$--$0.9$, against \emph{saturated} sources,
+with screened success of $1.0$. Following
+six guided edits, the edited level's
+independently estimated success fell within
+the target band $[0.4,0.6]$ in 39 of 192
+attempts from promising sources, compared
+with 1 of 192 from saturated sources.
+Each group comprised 64 source maps tested
+under three search seeds. The result suggests
+that source choice matters, but the groups
+contained different mazes and were defined
+using noisy screening estimates. Their
+difference does not establish a causal effect
+of initial learnability.
+
+\subsection{The Cost of Reliable Selection}
+\label{sec:editing_search_noise}
+
+These studies depend on reliably ranking
+candidate modifications. In a separate
+best-of-32 single-cell diagnostic, the mean
+improvement in target proximity was $0.338$
+at screening but only $0.061$ after fresh
+confirmation. This large reduction illustrates
+how selection among noisy estimates can
+overstate the gain. A further audit
+re-evaluated 24 source mazes with 16 candidate
+mutations at two edit depths. At twelve edits,
+the top candidate selected after ten episodes
+differed from the top candidate under a
+fresh 100-episode evaluation in 17 of 24 cases
+($70.8\%$). The second ranking remains noisy,
+but this disagreement illustrates the
+instability of choosing an apparent winner.
+
+The problem is especially consequential for
+sequential search. When the next edits are
+proposed from a parent selected using a noisy
+success estimate, an early misranking changes
+which neighbourhoods are explored at later stages.
+Subsequent decisions condition on those earlier
+choices, so errors can propagate through an edit
+sequence and divert the search from promising
+branches. The result is a compounding
+\emph{decision} error arising from noisy,
+dependent selections; it does not imply that
+numerical estimation errors add linearly at
+every step.
+
+In a budget ablation on the twelve-edit
+candidate pool, increasing screening from ten
+to thirty episodes improved independently
+measured learnability of the selected candidate
+from about $0.173$ to $0.204$. Greater precision
+is therefore useful, but it costs additional
+Solver interactions. Search can identify
+promising edits, yet obtaining robust rankings
+across many candidates is expensive, and none
+of the investigated configurations removes
+this trade-off.
+
+\section{Editing as a Curriculum Intervention}
+\label{sec:editing_online}
+
+The preceding experiments establish that
+informative modifications can be found for
+a frozen Solver. They do not determine whether
+editing improves the policy obtained after
+training. We therefore examine two online
+interventions. Both are evaluated on the
+common 100k solvable-maze collection, but
+their different training baselines and
+protocols preclude a direct paired comparison
+between the interventions.
+
+\subsection{Guided Editing within SFL}
+\label{sec:editing_g12_online}
+
+A first experiment integrated a guided
+twelve-edit search procedure (G12) into
+Sampling for Learnability (SFL).
+Within each seed pair, the G12 and unmodified SFL
+variants started from matching pretrained SFL
+checkpoints and continued training for
+200 PPO updates. With one curriculum refresh
+every 100 updates, this intervention spans
+only two refreshes per seed, rather than a
+full-length training run. After the standard SFL
+curriculum selection, G12 attempted to
+modify every level with estimated success
+outside $[0.4, 0.6]$, using two successive
+six-edit stages. Levels without an acceptable
+replacement were retained; the unmodified
+variant followed the original SFL procedure.
+
+Across five training seeds and two curriculum
+refreshes per seed, G12 replaced 9,382 of
+the 10,000 selected curriculum slots considered
+across those refreshes. For the frozen Solver
+at each refresh, independent post-selection
+evaluations (100 episodes per source and
+100 per replacement) showed an average increase
+of $+0.0633$ in mean learnability across the
+1,000-slot curriculum, with a nominal 95\%
+Student-$t$ confidence interval of
+$[+0.0487,+0.0780]$ across five seed-level means.
+The net fraction of slots in the target success
+band $[0.4,0.6]$ rose by 13.03 percentage
+points on average. These descriptive results
+include unchanged slots with zero contribution
+to the difference; they measure local curriculum
+improvement under the current policy, not
+a gain in the performance of the trained Solver.
+
+The five matched continuation seed pairs were
+evaluated on a common held-out collection of
+100,000 solvable mazes, following the mean-success
+and independently scored lower-tail protocol
+of Section~\ref{sec:curation_metrics}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth,keepaspectratio]
+{figures/editing_g12_cvar_100k.pdf}
+\caption{G12 versus unmodified SFL: independently
+scored lower-tail success on the common 100k
+solvable-maze set. Curves show means over five
+paired training seeds; shaded bands indicate
+one between-seed sample standard deviation,
+not confidence intervals.}
+\label{fig:editing_g12_cvar}
+\end{figure}
+
+On the worst 1\% (1,000 levels per policy),
+G12 achieved $(81.66\pm4.05)\%$ success versus
+$(77.59\pm4.10)\%$ for unmodified SFL (mean $\pm$ sample
+standard deviation across training seeds). The mean paired
+difference was $+4.07$ percentage points
+(nominal 95\% paired Student-$t$ confidence
+interval $[-0.78,+8.92]$ points), with four of
+five seed pairs favouring G12. Mean success
+was $(99.723\pm0.077)\%$ for G12 and
+$(99.658\pm0.097)\%$ for SFL,
+a paired difference of $+0.065$ points
+(interval $[-0.020,+0.150]$). The observed improvement is most pronounced in the
+lower tail, although both intervals include zero.
+Guided search also requires additional Solver
+evaluations, so the comparison concerns PPO
+performance rather than total compute efficiency.
+
+\subsection{Lightweight Editing within Learning Bands}
+\label{sec:editing_lightweight_online}
+
+The more direct test modifies the stronger
+curriculum developed in
+Chapter~\ref{chap:curriculum_curation}.
+Within the Learning band of the
+15--70--15 configuration, a lightweight
+editor considers up to 64 eligible source
+positions at each refresh. For each source,
+it proposes eight valid three-cell mutations,
+screens them using 30 completed episodes
+per candidate, and uses 50 fresh episodes
+for each original--candidate pair.
+A candidate replaces its source only when
+its confirmed reduction in distance
+to $p=0.5$ is at least $0.03$. The replay
+and limit-testing allocations are unchanged.
+Five complete training seeds used the
+same nominal 294.9 million PPO actor
+transitions as the reference training
+protocol, excluding editing evaluations.
+
+Across
+five seeds and 45 refreshes per seed,
+10,913 source positions were considered
+and 6,753 replacements accepted
+($61.9\%$ of considered positions).
+Among the accepted replacements,
+mean estimated learnability increased
+from $0.1406\pm0.0058$ for the parent to
+$0.2124\pm0.0034$ for its child
+($\Delta L=+0.0718\pm0.0025$).
+These are means and sample standard deviations across the
+five seed-level means.
+Figure~\ref{fig:editing_parent_child}
+shows the corresponding means for
+each seed.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.86\linewidth,keepaspectratio]{figures/editing_parent_child_learnability.pdf}
+\caption{Estimated learnability $p(1-p)$ of the original
+and modified levels for accepted replacements,
+averaged within each of five training seeds.
+Both values come from the 50-episode parent--child
+confirmation used to decide acceptance; these are
+\emph{selection-conditioned} improvements,
+not independent post-selection estimates.}
+\label{fig:editing_parent_child}
+\end{figure}
+
+These figures require two qualifications.
+First, the acceptance rule selects
+precisely the candidates whose confirmation
+scores improve, so the observed positive
+$\Delta L$ is not an unbiased estimate
+of their true improvement. Second,
+the changes concern only a small part
+of the full curriculum. Averaged across
+all refreshes, approximately 30 of the
+700 Learning-band positions were replaced
+at each refresh ($4.3\%$), or about
+$3.0\%$ of the 1,000-slot selected pool.
+Because only 128 of the 256 training actors
+draw from that pool, uniform slot sampling
+implies that edited positions account for
+roughly $1.5\%$ of training-environment
+assignments; this exposure estimate is
+based on pool allocations rather than on a
+direct measurement of PPO transitions on
+edited levels. Distributing the same selection-conditioned gains
+over all 700 positions yields an estimated
+increase of about $0.0031$ in mean
+Learning-band learnability per refresh.
+This descriptive calculation is neither
+an independently measured increase
+for the full Solver training distribution
+nor a causal explanation of its final
+performance.
+
+The final Editor and unmodified Learning
+Bands policies were evaluated on the common
+100k solvable-maze collection, following
+the protocol of Section~\ref{sec:curation_metrics}.
+Table~\ref{tab:editing_lightweight_results}
+reports the results and paired confidence
+intervals across five training seeds.
+
+\begin{table}[H]
+\centering\small
+\caption{Lightweight Editor versus unmodified Learning
+Bands on the common 100k solvable-maze collection
+(five paired training seeds). Policy-level entries give
+mean $\pm$ between-seed sample standard deviation in percent.
+Tail 1\% is independently scored on each policy's worst
+1,000 levels. Confidence intervals for paired
+differences are nominal 95\% Student-$t$
+intervals, without multiplicity adjustment.
+Differences and intervals are in percentage points.}
+\label{tab:editing_lightweight_results}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & Mean success (\%) & Tail 1\% success (\%)\\
+\midrule
+Learning Bands & $99.8632\pm0.0310$ & $89.9958\pm2.2810$\\
+Bands + Editor & $99.8611\pm0.0373$ & $90.1274\pm2.5457$\\
+Paired difference & $-0.0021$ & $+0.13$\\
+95\% CI & $[-0.0768,+0.0726]$ & $[-5.35,+5.61]$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Mean and lower-tail success remain close to the
+unmodified Learning Bands results. The paired
+intervals in Table~\ref{tab:editing_lightweight_results}
+span zero and are compatible with both improvements
+and declines.
+
+Finally, the five editor training
+runs consumed approximately 3.71
+million additional completed
+screening and confirmation episodes.
+Even at matched PPO transitions,
+their total interaction and
+computation cost is therefore
+higher. The small fraction of training
+assignments exposed to edited levels
+may contribute to the limited downstream
+effect, but coverage, edit quality, and
+additional compute were not isolated
+experimentally. The editor therefore provides evidence of local
+curriculum improvement, with an unresolved effect
+on final Solver performance.
+
+\section{Discussion: Towards Controllable Generation}
+\label{sec:editing_discussion}
+
+This chapter examined whether modifying existing levels could
+overcome the supply limitations of selection under a fixed
+sampling budget. Guided search identified locally promising
+changes in estimated learnability, but doing so required
+repeated, noisy Solver evaluations. The online interventions
+did not establish a robust improvement in final Solver
+performance.
+
+The difficulty lies not only in identifying informative
+environments, but also in using a policy-dependent
+estimate to guide their construction. In learnability-guided
+editing, geometric decisions and educational utility are
+coupled: the search must preserve maze validity while
+evaluating candidate modifications against the current
+Solver. Increasing the precision of these comparisons
+requires additional Solver interactions. The experiments
+do not isolate the separate causal contributions of
+search coverage, estimation error, and curriculum exposure.
+
+Beyond cost and estimation noise, learnability has an
+informational limitation as a construction target. Even
+an exact estimate assigns a scalar score to an already
+specified level; it does not identify which structural
+characteristics account for that score or which geometric
+changes would bring it closer to a desired value. A
+search algorithm or a learned Generator must infer these
+relationships from additional evidence, and they may
+change as the Solver develops. The score alone therefore
+provides an evaluation criterion rather than an explicit
+construction instruction.
+
+An alternative is to separate construction from the
+assessment of educational utility. Instead of directing
+geometric search with learnability estimates, we can
+request valid mazes with measurable structural properties,
+such as shortest-path length or independent cycles.
+Although controllable generation remains constrained by
+the available construction methods and supported structural
+requests, it changes how environments within that space
+can be accessed. Rather than relying on random sampling
+to encounter levels with desirable characteristics, the
+construction mechanism can explicitly target those
+characteristics. This can substantially improve access to
+structural categories that would otherwise be rare under
+the original sampling distribution, without necessarily
+expanding the overall environment space or guaranteeing
+educational utility. Structural
+properties provide an interpretable interface for curriculum
+decisions without assuming that structural complexity
+necessarily corresponds to difficulty for the Solver.
+
+This decomposition retains learnability as a criterion
+for selecting training levels while removing the need
+to use it as the direct objective of geometric construction.
+Chapter~\ref{chap:controllable_generation} investigates
+whether procedural generation can provide a reliable
+implementation of this structural interface. The question
+of which structural requests to make for the current
+Solver is then addressed separately.

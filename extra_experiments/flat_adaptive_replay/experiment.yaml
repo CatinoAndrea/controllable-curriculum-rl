@@ -1,0 +1,4 @@
+method: flat_adaptive_replay
+teacher: flat_adaptive
+mixed_targets: true
+replay: true

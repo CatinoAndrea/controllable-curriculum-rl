@@ -1,0 +1,1133 @@
+% !TeX root = ../main.tex
+\chapter{Adaptive Teacher--Generator--Solver Framework}
+\label{chap:teacher_generator_solver}
+
+\section{Motivation and Framework Overview}
+\label{sec:tgs_overview}
+
+The preceding chapters address complementary curriculum
+design problems. Chapter~\ref{chap:curriculum_curation} showed
+that selecting useful levels from a fixed sampling
+distribution depends on the supply of suitable candidates.
+Chapter~\ref{chap:level_editing} explored enlarging this
+supply through Solver-guided edits, but repeated noisy
+evaluations made geometric search costly.
+Chapter~\ref{chap:controllable_generation} separated
+construction from educational assessment by providing
+explicit structural requests.
+
+The \emph{Teacher--Generator--Solver} (TGS) framework
+integrates these ideas at two levels of curriculum
+selection. The Teacher chooses a structural property
+and target value using observed Solver success on fixed
+levels, denoted FEEDBACK. The Generator constructs
+candidate environments satisfying that request without
+consulting the current policy. The Solver then evaluates
+and selects individual candidates according to estimated
+learnability, and learns through PPO. Thus structural
+requests govern which kinds of environments are supplied,
+while policy-dependent estimates guide both the choice
+of requests and the screening of individual levels.
+Figure~\ref{fig:tgs_flow} illustrates this feedback loop.
+We first compare adaptive structural target selection with
+uniform target selection, which provides an SFL-style
+baseline within the same framework.
+We then integrate the previously studied Consolidation mechanism
+into the adaptive Teacher and examine its contribution to robustness.
+
+\begin{figure}[!htbp]
+\centering
+\setlength{\unitlength}{1pt}
+\resizebox{\linewidth}{!}{%
+\begin{picture}(400,105)
+    \put(8,58){\framebox(110,36){\shortstack{Solver evaluation\\on fixed target bins}}}
+    \put(144,58){\framebox(112,36){\shortstack{Adaptive Teacher\\metric and target}}}
+    \put(283,58){\framebox(109,36){\shortstack{Procedural Generator\\candidate pool}}}
+    \put(118,75){\vector(1,0){26}}
+    \put(256,75){\vector(1,0){27}}
+    \put(283,7){\framebox(109,32){\shortstack{Learnability\\screening}}}
+    \put(338,58){\vector(0,-1){19}}
+    \put(144,7){\framebox(112,32){\shortstack{Solver PPO\\training}}}
+    \put(283,23){\vector(-1,0){27}}
+    \put(70,7){\vector(0,1){51}}
+    \put(144,23){\vector(-1,0){74}}
+\end{picture}%
+}
+\caption{The original TGS curriculum without Consolidation.
+The Teacher selects a structural target from feedback on fixed
+maps; the Generator proposes candidate environments; the current
+Solver screens them and is subsequently trained on selected levels.
+The diagram depicts the implemented sequence of target selection,
+candidate generation, screening, and Solver training.}
+\label{fig:tgs_flow}
+\end{figure}
+
+The Teacher's observations describe success conditioned on
+structural requests rather than isolated latent skills.
+Its choices adapt the distribution of requested properties,
+whereas subsequent screening operates on individual generated
+levels; the two forms of selection are distinct and
+complementary.
+
+\section{Feedback-Based Structural Target Selection}
+\label{sec:tgs_teacher}
+
+\subsection{Structural Action Space and Feedback}
+\label{sec:tgs_action_space}
+
+A Teacher action $a=(m,z)$ specifies a structural property $m$
+and an attainable target $z$. The Teacher uses the same 48 structural
+targets evaluated in Section~\ref{sec:generation_results},
+organised into five property groups, as summarised in
+Table~\ref{tab:tgs_actions}. The controlled properties are defined in
+Section~\ref{sec:generation_graph}. Each action specifies a
+single structural request; other properties may vary.
+
+An aggregate success or learnability score alone does
+not distinguish which categories of environments the
+Solver handles well and which remain challenging.
+Different category-level performance profiles can
+produce the same aggregate score. Conditioning
+observations on structural targets retains distinctions
+that would otherwise be lost through aggregation.
+Using the same target categories to organise observations
+and specify generation requests links observed performance
+to actions the Teacher can take. This motivates the
+shared structural interface without assuming that the
+requested property is the causal source of difficulty.
+
+\begin{table}[H]
+\centering\small
+\caption{Teacher action groups and target values in the
+matched adaptive-versus-uniform experiment. Metric groups and their constituent targets
+are sampled in separate stages.}
+\label{tab:tgs_actions}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Controlled property & Bins & Available target values\\
+\midrule
+Shortest path & 17 & $6,10,\ldots,50,56,64,72,80,88$\\
+Cycles & 11 & $0,2,4,\ldots,20$\\
+Dead ends & 6 & $2,4,6,8,10,12$\\
+Junctions & 8 & $4,6,8,10,12,14,16,18$\\
+Wall density & 6 & $0.15,0.25,0.30,0.35,0.45,0.50$\\
+\midrule
+Total & 48 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For each action, three fixed FEEDBACK levels are constructed
+independently of the pool used for Solver training. The current
+Solver is evaluated with ten stochastic episodes on each level
+at a maximum horizon of 250 steps. Thus, at feedback round $t$,
+the empirical success estimate $\widehat p_{a,t}$ is based on
+30 observed outcomes:
+\begin{equation}
+\widehat p_{a,t}
+=\frac{1}{30}\sum_{k=1}^{3}\sum_{r=1}^{10}
+Y^{(t)}_{a,k,r},
+\label{eq:tgs_feedback}
+\end{equation}
+where $Y^{(t)}_{a,k,r}\in\{0,1\}$ records whether the
+current Solver succeeds on the $k$th FEEDBACK level
+for action $a$ in episode $r$. These 144 maps form a fixed development-feedback set.
+The estimate for a target averages the observed success
+on three specific geometries. It is a conditional
+performance measurement, not a direct measurement of
+an isolated skill. For example, a lower success rate
+on junction-controlled mazes does not by itself identify
+junctions as the cause of failure: path length, branching,
+and other unrequested properties may differ across maps
+and construction families. The fixed sample of three maps
+per target also limits representativeness, independently
+of the stochastic rollout noise. FEEDBACK is repeatedly
+consulted during training and is not an independent
+generalisation benchmark.
+
+\subsection{Hierarchical Learnability-Based Teacher}
+\label{sec:tgs_teacher_policy}
+
+The adaptive Teacher uses the smoothed success estimate
+$\widetilde p_{a,t}=(30\widehat p_{a,t}+1)/32$ and assigns
+each action the score
+\begin{equation}
+\widetilde L_{a,t}
+=\widetilde p_{a,t}(1-\widetilde p_{a,t}).
+\label{eq:tgs_teacher_learnability}
+\end{equation}
+The smoothing corresponds to adding one success and one
+failure to the 30 observed outcomes, so empirical success
+of zero or one does not produce a zero learnability score.
+
+The score is computed from a \emph{category-level} success
+estimate rather than by averaging the learnability of
+individual FEEDBACK levels. To distinguish the two, let
+$\widehat p_k$ denote the empirical success on FEEDBACK map
+$k$ for a fixed target and round, and let
+$\overline p=\frac{1}{3}\sum_{k=1}^{3}\widehat p_k$.
+Before smoothing, the following identity holds:
+\begin{equation}
+\overline p(1-\overline p)
+=
+\frac{1}{3}\sum_{k=1}^{3}\widehat p_k(1-\widehat p_k)
++
+\frac{1}{3}\sum_{k=1}^{3}(\widehat p_k-\overline p)^2.
+\label{eq:tgs_category_learnability}
+\end{equation}
+A category may receive a high learnability score either
+because its individual levels have intermediate success
+rates or because the Solver performs well on some levels
+and poorly on others. For example, success rates of $0,0,1$
+produce a category-level score of $2/9$ before smoothing,
+even though all three individual learnability scores are
+zero. The Teacher uses this score to identify promising
+categories, while the subsequent screening stage evaluates
+the learnability of newly generated levels individually.
+
+The Teacher selects an action in two stages. Let
+$\mathcal{G}$ denote the five property groups and
+$\mathcal{A}_g$ the available targets in group $g$.
+Each group receives the score
+$U_{g,t}=\max_{a\in\mathcal{A}_g}\widetilde L_{a,t}$:
+the learnability of its highest-scoring target.
+First the Teacher samples a group using $U_{g,t}$;
+then it samples a target within that group using
+the individual scores $\widetilde L_{a,t}$.
+The hierarchical choice avoids the fixed group-size bias
+of uniform sampling over all 48 actions. Adaptive group
+scores nevertheless depend on their constituent targets;
+taking a maximum does not make the resulting group
+probabilities independent of the number of targets.
+
+Both stages use the same sampling rule. For the
+current set of alternatives $\mathcal{A}$ and scores
+$u_i$, the probability of selecting alternative $i$ is
+\begin{equation}
+P(i\mid\mathcal{A})=
+(1-\epsilon)
+\frac{\exp(u_i/\tau)}
+{\sum_{j\in\mathcal{A}}\exp(u_j/\tau)}
++\frac{\epsilon}{|\mathcal{A}|},
+\label{eq:tgs_teacher_sampling}
+\end{equation}
+where $u_i=U_{i,t}$ when selecting a property group,
+and $u_i=\widetilde L_{i,t}$ when selecting a target
+within that group. The temperature $\tau=0.05$
+controls the preference for higher-scoring alternatives;
+the mixture weight $\epsilon=0.15$ reserves 15\% of
+the sampling probability for uniform exploration.
+Thus, low-scoring groups and targets remain selectable
+as the Solver's performance changes.
+
+The Teacher is an adaptive heuristic scheduler, not a
+trained reinforcement-learning policy. It uses current
+estimated success, rather than optimising measured
+long-term learning progress.
+
+\section{Generator--Solver Interaction}
+\label{sec:tgs_interaction}
+
+Given a structural request $a=(m,z)$ selected by
+the Teacher, the procedural Generator developed
+and evaluated in
+Chapter~\ref{chap:controllable_generation}
+uses its calibrated family routing and exact
+structural checks to construct candidate maps.
+The Teacher selects a structural property
+and value, not a particular construction
+algorithm. The Generator is independent
+of the current Solver during construction.
+
+For curriculum training, the same Generator
+is repeatedly invoked to obtain a pool
+of topology-distinct levels for the selected
+target. Pool size, deduplication across
+proposals, refresh cadence, and downstream
+Solver screening belong to the TGS protocol
+described below, rather than to the standalone
+Generator evaluation. The resulting curriculum
+combines geometry distributions different
+from the original SFL sampler. In particular,
+the wall-density family fixes the number
+of distinct wall cells, whereas SFL samples
+60 wall positions with replacement.
+
+\subsection{Learnability-Based Level Selection}
+\label{sec:tgs_screening}
+
+Every ten PPO updates, the framework obtains
+a fresh Teacher target and constructs a pool
+of 2,000 topology-unique candidate mazes
+matching that request. The current Solver
+screens each candidate using ten independent
+episodes with a 250-step horizon. Candidates
+are ranked by their empirical learnability
+$\widehat L_\pi(\theta_i)$, as defined in
+Equation~\eqref{eq:curation_learnability},
+using the success fraction from these ten
+episodes. In the initial configuration, the 256 highest-ranked candidates
+are retained. Unlike the smoothed, category-level
+Teacher scores, screening uses unsmoothed,
+per-level success estimates.
+
+In this configuration, during the following PPO block, each of
+the 256 actors receives one selected level
+per update, with the selected topologies
+randomly permuted without replacement.
+The selected pool is reused within that
+ten-update block, then refreshed.
+
+Screening reintroduces the success-rate
+noise studied in Chapter~\ref{chap:level_editing};
+ten-episode rankings are not accurate
+ground-truth learnability measurements.
+The Generator's calibrated target is
+also not an independently isolated
+measure of a single skill. Nevertheless,
+the procedure can bias the experienced
+training distribution towards desired
+structural groups without asking the
+Generator to learn the Solver-dependent
+utility function.
+
+\subsection{Solver Training and Compute Budget}
+\label{sec:tgs_budget}
+
+The Solver retains the recurrent actor--critic
+architecture and PPO optimisation procedure
+introduced in Section~\ref{sec:curation_solver}.
+With 256 parallel actors, 256 environment steps
+per PPO update, and 4,577 updates, each
+training seed collects exactly 299,958,272
+actor transitions (approximately 300 million).
+
+The PPO entropy coefficient is set to $0.005$.
+The curriculum is refreshed every ten updates,
+and all 256 actors train on selected levels,
+without a separate allocation to unscreened random levels.
+The following interaction budget describes the initial
+configurations, before the addition of Consolidation.
+
+The computational budget extends well beyond the PPO
+transitions. Each of the 458 curriculum rounds screens
+2,000 candidates with ten episodes per candidate.
+There is also an initial FEEDBACK evaluation and one
+after each round; the latter is reused for the next
+Teacher decision. In the five completed adaptive runs,
+this amounts to 9,160,000 screening episodes and
+660,960 FEEDBACK episodes per seed. The evaluation
+implementation performs full 250-step scans while
+recording only first-episode outcomes, so these episode
+counts correspond to physical actor transitions even
+when an episode finishes earlier.
+
+\begin{table}[H]
+\centering\small
+\caption{Physical actor transitions per completed adaptive
+training run, excluding external benchmark evaluation
+and procedural construction costs. Only PPO transitions
+contribute directly to Solver parameter updates.}
+\label{tab:tgs_physical_budget}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Operation & Actor transitions & Share (\%)\\
+\midrule
+PPO training & 299,958,272 & 10.9\\
+Learnability screening & 2,290,000,000 & 83.1\\
+FEEDBACK evaluation & 165,240,000 & 6.0\\
+\midrule
+Total & 2,755,198,272 & 100.0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The total is approximately 9.2 times the PPO actor-step
+budget (Table~\ref{tab:tgs_physical_budget}). Screening
+dominates these measured environment interactions.
+The matched Teacher and Uniform protocols share the same
+rollout budgets and PPO configuration, but structural
+requests can require different amounts of procedural
+construction effort.
+
+The number of Generator construction
+attempts was recorded for one completed
+adaptive-Teacher run (training seed 7802).
+Across 458 curriculum rounds, obtaining
+2,000 structurally matching, topology-distinct
+levels per round required a total of
+6,220,060 construction attempts, or an
+average of 13,581 attempts per pool.
+Table~\ref{tab:tgs_generation_cost}
+reports the average attempts by the
+target category selected by the Teacher.
+
+\begin{table}[H]
+\centering\small
+\caption{Construction attempts needed
+to assemble curriculum pools for one
+completed adaptive-Teacher seed (7802).
+Each pool contains 2,000 distinct
+topologies satisfying the requested
+structural target. The number of
+pool requests differs across
+categories because the Teacher
+selects targets adaptively.}
+\label{tab:tgs_generation_cost}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Target category & Pools & Mean attempts/pool\\
+\midrule
+Shortest path & 69 & 14,143\\
+Cycles & 70 & 2,000\\
+Dead ends & 56 & 17,472\\
+Junctions & 129 & 29,905\\
+Wall density & 134 & 2,000\\
+\midrule
+All & 458 & 13,581\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The average number of attempts
+varies markedly across structural
+requests. In the three rounds requesting
+shortest-path length 88, each pool
+required approximately 233,067
+attempts on average. Requests for
+four junctions were selected in 54
+rounds and required an average
+of 36,051 attempts per pool.
+These measurements include
+rejected and duplicate candidates;
+they quantify the sampling effort
+required by this implementation,
+rather than a hardware-independent
+measure of execution cost.
+They are descriptive results for
+one training seed, not an average
+over the five matched seeds.
+
+Thus, matching the PPO and evaluation budgets does
+not guarantee equal generation time or wall-clock cost,
+even between Teacher and Uniform.
+
+\section{Experimental Design}
+\label{sec:tgs_experimental_design}
+
+\subsection{Matched TGS Comparisons}
+\label{sec:tgs_matched}
+
+The \emph{Uniform} control samples one of the
+five property groups with equal probability, then a target
+uniformly within that group. Teacher adapts this distribution
+using FEEDBACK. Both use the same procedural generator,
+learnability screening, 256 selected slots, and PPO protocol,
+without replay. Uniform therefore retains SFL-style selection
+of levels by learnability from a policy-independent sampling
+distribution, but uses the TGS Generator. This comparison isolates adaptive structural
+allocation within the evaluated TGS configuration.
+The second comparison retains the adaptive Teacher and changes
+the selected pool through Consolidation
+(Section~\ref{sec:tgs_consolidation}). Five matched training
+seeds (7802--7806) per TGS method complete the 300M PPO budget.
+
+
+\subsection{Evaluation Benchmarks and FEEDBACK}
+\label{sec:tgs_evaluation}
+
+We distinguish five evaluation collections,
+whose roles and limitations are
+not interchangeable.
+
+The \emph{SFL100k} benchmark reuses the 100,000
+solvable mazes of the Replay Ranking Ablation
+(Section~\ref{sec:curation_replay_ranking_protocol}),
+distinct from the collection used for the main
+Learning Bands comparison. Each reported comparison uses identical level instances within its evaluation benchmark.
+We report mean success and independently scored
+lower-tail success on the worst 1\% and 0.1\% of levels,
+using the two-pass procedure of
+Equation~\eqref{eq:curation_tail} and the ten-actor,
+250-step automatic-replay evaluation described in
+Section~\ref{sec:curation_metrics}.
+
+The \emph{TGS100k} benchmark consists of 100,000 solvable
+$13\times13$ mazes independently constructed by the controllable Generator.
+Each of the five structural properties contributes 20,000
+levels, distributed as evenly as possible across its
+supported target values. We use the same evaluation
+procedure and success metrics as for SFL100k.
+
+The fixed FEEDBACK collection
+contains three maps for each of
+48 action bins, or 144 maps in
+total, evaluated with ten episodes
+each. These levels are development
+data repeatedly accessed by the
+Teacher and must not be presented
+as a final unseen test.
+
+The \emph{JaxUED8} collection
+contains eight canonical maze
+prefabs, with 1,000 evaluation
+episodes per prefab. The overall
+success rate is computed as the
+unweighted mean of the success rates
+on the eight predefined mazes.
+
+Finally, we evaluate transfer to a
+frozen, out-of-distribution
+(OOD) collection adapted from
+the environment implementations of the
+dcd~\cite{jiang2021replayguided} and
+minimax~\cite{jiang2023minimax} codebases.
+Their maze definitions were adapted to the
+JaxUED environment interface~\cite{coward2024jaxued},
+with fixed level instances and family-specific
+rollout horizons. This is a deliberately
+assembled set of nine maze families,
+not a uniformly sampled collection
+of 960 distinct levels. Its composition
+is detailed in Table~\ref{tab:tgs_ood_composition}.
+
+\begin{table}[H]
+\centering\small
+\caption{Composition of the frozen OOD evaluation.
+Repeated episodes on a level use stochastic
+policy rollouts. Map dimensions and episode
+horizons depend on the source family.}
+\label{tab:tgs_ood_composition}
+\begin{tabular}{@{}p{0.25\linewidth}p{0.56\linewidth}r@{}}
+\toprule
+Suite & Source geometries and repetitions & Episodes\\
+\midrule
+DCD-extra-static &
+SmallCorridor: 10 levels with 10 episodes each (13$\times$13) & 100\\
+DCD-new &
+LargeCorridor: 16 levels with 10 episodes each (19$\times$19);
+100 levels each from PerfectMazeMedium (19$\times$19),
+PerfectMazeLarge (49$\times$49) and PerfectMazeXL
+(99$\times$99) & 460\\
+Minimax-extra-OOD &
+100 levels each, with one episode per level, from
+FourRooms (17$\times$17), Crossing (9$\times$9),
+PerfectMaze (13$\times$13) and
+PerfectMazeMedium (19$\times$19) & 400\\
+\midrule
+Total & Nine source families & 960\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+This evaluation tests transfer across
+corridor layouts, perfect mazes,
+room-like structures, and map sizes
+beyond the $13\times13$ training grid.
+Episode horizons are adapted to each
+family, rather than fixed at 250 steps.
+The overall success rate is
+episode-weighted, so the suites contribute
+unequally; we also report each suite
+separately. These evaluation configurations include geometries
+and sizes beyond the procedural training distribution.
+
+
+\subsection{Statistical Interpretation}
+\label{sec:tgs_statistics}
+
+The independent replication unit is the training seed,
+not the maze, episode, or checkpoint. We report five-seed
+means and sample standard deviations. Matched TGS contrasts
+use seed-level differences and nominal 95\% paired Student-$t$
+intervals. With five pairs, the precision of these estimates
+is limited and depends on the assumptions of the parametric interval.
+Standard SFL uses different seeds (0--4), training distributions
+and curriculum procedures; its comparison with Uniform is
+strictly descriptive, not a paired causal ablation.
+
+
+\section{Uniform as an SFL-Style Baseline}
+\label{sec:tgs_reference_comparison}
+
+Sampling for Learnability (SFL) and Uniform both sample candidate
+environments without adapting the sampling distribution to the
+Solver's current competence, then rank them by empirical
+learnability. Uniform replaces random-wall sampling by balanced
+structural requests: one property is sampled uniformly, then
+one of its supported targets uniformly, and a matching candidate
+pool is constructed. Individual candidates are still screened
+by the current Solver. Uniform is therefore an SFL-style
+curriculum within the TGS architecture, not a reproduction of
+the original SFL training protocol.
+
+The protocol differences are summarised in
+Table~\ref{tab:tgs_protocol_comparison}. Although the PPO budgets
+are similar, the training procedures differ in several respects.
+This descriptive comparison contextualises the Uniform baseline;
+it does not isolate the effect of structural generation.
+\begin{table}[H]
+\centering\small
+\caption{Training protocols for standard SFL and the SFL-style Uniform baseline. The PPO budgets are close but the candidate distribution, screening, refresh frequency and selected-actor fraction differ.}
+\label{tab:tgs_protocol_comparison}
+\begin{tabular}{@{}p{0.40\linewidth}p{0.27\linewidth}p{0.27\linewidth}@{}}
+\toprule
+Configuration & SFL & Uniform \\
+\midrule
+PPO actor steps & 294,912,000 & 299,958,272 \\
+Actors / rollout steps & 256 / 256 & 256 / 256 \\
+Training grid & $13\times13$ & $13\times13$ \\
+Candidate distribution & 60 wall draws with replacement & Uniform structural requests \\
+Refresh interval & 100 PPO updates & 10 PPO updates \\
+Fresh candidates & 25,000 & 2,000 \\
+Selected pool slots & 1,000 & 256 \\
+Selected / random actors & 128 / 128 & 256 / 0 \\
+Screening horizon & 2,000 steps & 250 steps \\
+Entropy coefficient & 0 & 0.005 \\
+Forgetting-aware replay & No & No \\
+Fixed FEEDBACK evaluation & No & 144 levels \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On the identical canonical and OOD evaluation sets, Uniform
+achieves higher aggregate success than SFL
+(Table~\ref{tab:tgs_sfl_uniform_transfer}). The difference is
+particularly large on the larger perfect mazes, consistent
+with the hypothesis that broader structural coverage can
+support transfer. However, the protocols differ in multiple
+respects, so the results do not identify structural generation
+as the sole cause. The seeds are independent, and the
+comparisons are descriptive rather than paired.
+\begin{table}[H]
+\centering\small
+\caption{Contextual comparison of SFL and Uniform on the common transfer benchmarks. Mean $\pm$ between-seed sample standard deviation (\%); the difference is Uniform minus SFL in percentage points. Five independent seeds per method.}
+\label{tab:tgs_sfl_uniform_transfer}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Metric & SFL & Uniform & $\Delta$ (pp) \\
+\midrule
+JaxUED8 macro & $89.84\pm3.16$ & $94.90\pm4.91$ & +5.06 \\
+OOD weighted & $72.52\pm5.84$ & $88.00\pm7.99$ & +15.48 \\
+DCD-new & $53.00\pm10.94$ & $78.87\pm16.03$ & +25.87 \\
+Minimax-extra-OOD & $92.65\pm3.50$ & $98.15\pm0.72$ & +5.50 \\
+DCD-extra-static & $81.80\pm13.44$ & $89.40\pm6.80$ & +7.60 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+\begin{table}[H]
+\centering\small
+\caption{Descriptive comparison of SFL and Uniform by OOD family. Entries are five-seed mean success (\%); differences are in percentage points.}
+\label{tab:tgs_sfl_uniform_ood}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+OOD family & SFL & Uniform & $\Delta$ (pp) \\
+\midrule
+Crossing & 100.00 & 99.80 & -0.20 \\
+FourRooms & 98.80 & 95.40 & -3.40 \\
+LargeCorridor & 75.25 & 90.12 & +14.88 \\
+PerfectMaze & 93.40 & 98.80 & +5.40 \\
+PerfectMazeLarge & 33.20 & 71.80 & +38.60 \\
+PerfectMazeMedium & 74.40 & 95.00 & +20.60 \\
+PerfectMazeMediumMinimax & 78.40 & 98.60 & +20.20 \\
+PerfectMazeXL & 15.80 & 51.80 & +36.00 \\
+SmallCorridor & 81.80 & 89.40 & +7.60 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[H]
+\centering\small
+\caption{Descriptive comparison of SFL and Uniform by canonical prefab. Entries are five-seed mean success (\%); differences are in percentage points.}
+\label{tab:tgs_sfl_uniform_jax}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Canonical prefab & SFL & Uniform & $\Delta$ (pp) \\
+\midrule
+Labyrinth & 92.70 & 95.78 & +3.08 \\
+Labyrinth2 & 90.20 & 99.92 & +9.72 \\
+LabyrinthFlipped & 94.06 & 99.92 & +5.86 \\
+SixteenRooms & 100.00 & 100.00 & +0.00 \\
+SixteenRooms2 & 98.60 & 99.90 & +1.30 \\
+StandardMaze & 63.32 & 91.92 & +28.60 \\
+StandardMaze2 & 86.52 & 71.78 & -14.74 \\
+StandardMaze3 & 93.32 & 99.98 & +6.66 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Uniform outperforms SFL on seven of nine OOD families and
+six of eight canonical prefabs, with one canonical tie.
+The two policies retain different strengths: Uniform
+does not dominate every geometry. The most meaningful
+next comparison keeps the Generator and the remainder
+of the TGS protocol fixed, changing only structural
+request selection.
+
+\section{Adaptive Teacher versus Uniform}
+\label{sec:tgs_results}
+
+We evaluate the adaptive structural request policy against the
+matched Uniform baseline, first on TGS100k and SFL100k and
+then on canonical and out-of-distribution mazes.
+Neither method uses Consolidation in this experiment.
+
+\subsection{Teacher versus Uniform on TGS100k and SFL100k}
+\label{sec:tgs_results_sfl}
+
+TGS100k directly evaluates the structural distribution
+supplied by the Generator shared by both methods.
+As shown in Table~\ref{tab:tgs_final_main}, Teacher reaches
+99.817\% mean success compared with 99.735\% for Uniform.
+The difference is larger on difficult levels:
+worst-1\% success rises from 77.606\% to 84.574\%,
+and worst-0.1\% success from 26.404\% to 35.374\%.
+All five matched seed pairs favour Teacher on each metric,
+and the nominal paired confidence intervals exclude zero.
+
+\begin{table}[H]
+\centering\small
+\caption{Final matched Teacher--Uniform comparison on the two 100,000-level benchmarks at approximately 300M PPO steps. Entries are mean $\pm$ between-seed sample standard deviation (\%); differences are Teacher minus Uniform in percentage points, with nominal paired 95\% confidence intervals and positive seed-pair counts. Intervals are unadjusted for multiple comparisons.}
+\label{tab:tgs_final_main}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Metric & Teacher & Uniform & $\Delta$ (pp) & 95\% CI & Wins \\
+\midrule
+TGS100k Mean success & $99.817\pm0.046$ & $99.735\pm0.020$ & +0.082 & [+0.039,+0.125] & 5/5 \\
+TGS100k Worst 1\% & $84.574\pm4.035$ & $77.606\pm1.701$ & +6.969 & [+3.138,+10.800] & 5/5 \\
+TGS100k Worst 0.1\% & $35.374\pm7.518$ & $26.404\pm4.336$ & +8.970 & [+0.993,+16.947] & 5/5 \\
+\midrule
+SFL100k Mean success & $99.329\pm0.274$ & $98.721\pm0.153$ & $+0.608$ & $[+0.398,+0.818]$ & 5/5 \\
+SFL100k Worst 1\% & $61.482\pm8.314$ & $43.433\pm3.934$ & $+18.049$ & $[+10.567,+25.532]$ & 5/5 \\
+SFL100k Worst 0.1\% & $22.004\pm3.581$ & $14.996\pm2.799$ & $+7.008$ & $[+3.391,+10.626]$ & 5/5 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+The advantage also extends to SFL100k, which represents
+a different sampling distribution. Teacher improves mean
+success from 98.721\% to 99.329\%, corresponding to a
+47.5\% relative reduction in mean failure. Worst-1\%
+success increases from 43.433\% to 61.482\%, and
+worst-0.1\% success from 14.996\% to 22.004\%.
+Again, all five matched seed pairs favour Teacher and
+the nominal paired confidence intervals exclude zero.
+Together, these results support adaptive structural target
+selection over uniform requests, particularly on difficult
+levels in both evaluation distributions.
+
+\subsection{Transfer to Canonical and OOD Mazes}
+\label{sec:tgs_results_ood}
+
+The results outside TGS100k and SFL100k
+are less uniform. Mean
+JaxUED8 success was
+$97.633\pm3.662\%$ with Teacher
+and $94.900\pm4.905\%$ with Uniform.
+The paired difference is $+2.732$ points
+with a nominal 95\% interval of $[-1.910,+7.375]$,
+and one seed favours Uniform. The same caution
+applies to the OOD suite:
+$92.771\%$ versus
+$88.000\%$, or a
+mean difference of
+$+4.771$ points with
+a broad paired interval
+$[-5.211,+14.752]$
+points. Four seed pairs
+favoured Teacher and
+one favoured Uniform.
+
+Table~\ref{tab:tgs_ood_suites}
+shows that the aggregate
+OOD result combines
+heterogeneous behaviour.
+The clearest directional
+difference was on the
+small DCD-extra-static
+collection; DCD-new
+showed a larger average
+gain with substantial
+seed-to-seed uncertainty,
+whereas both methods
+performed near ceiling
+on Minimax-extra-OOD.
+
+\begin{table}[H]
+\centering\small
+\caption{OOD outcomes by source family. Each method is shown as mean $\pm$ sample standard deviation across five training seeds; paired differences are descriptive. The aggregate is weighted by episode counts.}
+\label{tab:tgs_ood_suites}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+OOD family & Episodes & Teacher (\%) & Uniform (\%) & $\Delta$ (pp) \\
+\midrule
+DCD-extra-static & 100 & $96.600\pm2.510$ & $89.400\pm6.804$ & $+7.200$ \\
+DCD-new & 460 & $86.913\pm13.606$ & $78.870\pm16.028$ & $+8.043$ \\
+Minimax-extra-OOD & 400 & $98.550\pm1.362$ & $98.150\pm0.720$ & $+0.400$ \\
+Episode-weighted total & 960 & $92.771\pm7.272$ & $88.000\pm7.991$ & $+4.771$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.87\linewidth,keepaspectratio]{figures/teacher_uniform_ood_results.pdf}
+\caption{Per-seed final success on the
+960-episode OOD suite. Each seed pair uses
+the same evaluation protocol and suite
+weights. The variation across seeds
+precludes a general claim that adaptive
+selection reliably improves every
+out-of-distribution family.}
+\label{fig:tgs_ood_pairs}
+\end{figure}
+
+Teacher achieves higher average success on the
+canonical and OOD evaluations, with uncertain
+paired differences across the five seeds. Both arms share
+the available procedural families; their effective
+training mixtures differ through target selection.
+
+\subsection{FEEDBACK Saturation and Environment Coverage}
+\label{sec:tgs_results_teacher}
+
+The separate final checkpoint evaluation of FEEDBACK
+reports mean success of $99.806\pm0.124\%$ for Teacher and
+$99.542\pm0.332\%$ for Uniform (mean and between-seed
+sample standard deviation), with a paired difference of
+$+0.264$ points and a nominal 95\% confidence interval
+$[-0.248,+0.775]$. Both methods approach saturation on
+the fixed development maps, while their lower-tail
+performance on TGS100k and SFL100k remains lower.
+
+The pre-selection mean FEEDBACK success of requested
+targets rises from $65.0\pm1.9\%$ in the first interval
+to $97.7\pm1.5\%$ in the last. Saturation limits the
+information available to the Teacher for distinguishing
+useful requests. If the
+category scores become equal, the hierarchical sampling
+rule reduces to the balanced Uniform distribution.
+In the observed late-training traces, however, residual
+differences in FEEDBACK still favour some groups.
+These observations motivate more representative or
+adaptive feedback collections, but do not establish
+that changing FEEDBACK would improve learning.
+
+A separate limitation concerns the environment space
+available to the curriculum. The Teacher adapts the
+mixture of target-conditioned distributions, but the
+construction families, fixed maze dimensions, and
+supported targets constrain what can be supplied.
+Even a more representative FEEDBACK set cannot remove
+these constraints. As the Solver develops, informative
+candidates may again become scarce under the available
+sampling budget. FEEDBACK saturation does not, by
+itself, demonstrate such scarcity: it may also reflect
+the limited representativeness of the fixed maps.
+The matched experiment evaluates adaptive allocation
+within the available space, not expansion of that space.
+
+
+\section{Integrating Forgetting-Aware Consolidation}
+\label{sec:tgs_consolidation}
+
+The matched Teacher--Uniform experiment supports adaptive
+structural allocation, but neither no-replay variant explicitly
+revisits previously encountered levels on which performance has
+deteriorated. The final experiment returns to the Learning Bands
+mechanism introduced in Chapter~\ref{chap:curriculum_curation}.
+The earlier ablations motivate the addition of replay rather than
+the tested Limit Testing band. The adaptive Teacher and controllable Generator
+are unchanged. At each refresh, the 218 highest-learnability
+fresh candidates fill the Learning band, and 38 slots are
+reserved for Consolidation, corresponding to an 85--15
+allocation after integer rounding. All 256 actors draw from the selected pool, so the
+38 reserved slots correspond to approximately 14.84\% of
+all actor slots. The remainder is supplied by fresh screening.
+
+Each run starts with an empty append-only buffer, and the
+original Learning Bands selection and insertion procedures
+are reused. Insertion candidates are screened environments,
+not necessarily levels previously used for a PPO update. After selection, up to 256 fresh candidates
+with insertion-time success in $[0.6,0.95]$ are appended,
+prioritising proximity to $0.8$. Their stored success
+estimates remain unchanged. At the next refresh, a random
+permutation of buffer entries is evaluated in groups of up
+to 5,000 (at most three groups), stopping early when enough
+eligible entries have been found. Eligibility and priority
+follow Equation~\eqref{eq:curation_forgetting}: entries with
+$\widehat F>0.05$ are ranked by decreasing $\widehat F$.
+If fewer than 38 eligible entries are found, the remaining
+slots use fresh candidates closest to success $0.7$.
+Duplicate entries and overlapping fresh fallback selections
+are permitted, as in the original implementation.
+
+Both insertion and replay estimates use the same TGS
+estimator of ten independent first episodes of 250 steps,
+rather than mixing the original Learning Bands 2,000-step
+screening estimator with the new insertion estimates.
+Consolidation changes the distribution of training levels,
+not the Teacher's structural request policy or the PPO budget.
+
+\begin{figure}[!htbp]
+\centering
+\setlength{\unitlength}{1pt}
+\resizebox{\linewidth}{!}{%
+\begin{picture}(420,146)
+ \put(8,104){\framebox(112,31){\shortstack{Fixed FEEDBACK\\Solver success}}}
+ \put(149,104){\framebox(120,31){\shortstack{Adaptive Teacher\\structural request}}}
+ \put(298,104){\framebox(114,31){\shortstack{Generator\\2,000 candidates}}}
+ \put(120,119){\vector(1,0){29}}
+ \put(269,119){\vector(1,0){29}}
+ \put(298,64){\framebox(114,27){\shortstack{Fresh screening\\2,000 candidates}}}
+ \put(355,104){\vector(0,-1){13}}
+ \put(149,64){\framebox(120,27){\shortstack{Append-only buffer\\stored success}}}
+ \put(298,77){\vector(-1,0){29}}
+ \put(149,23){\framebox(120,27){\shortstack{Replay screening\\38 slots}}}
+ \put(209,64){\vector(0,-1){14}}
+ \put(298,23){\framebox(114,27){\shortstack{PPO: 256 slots\\218 fresh + 38 replay}}}
+ \put(355,64){\vector(0,-1){14}}
+ \put(269,36){\vector(1,0){29}}
+ \put(355,23){\line(0,-1){12}}
+ \put(355,11){\line(-1,0){291}}
+ \put(64,11){\vector(0,1){93}}
+\end{picture}}
+\caption{Integrated TGS with Consolidation. Fresh screening
+provides learning levels and buffer insertion candidates.
+Replay prioritises previously encountered entries with
+estimated forgetting; fresh fallback is used if necessary.
+Buffer insertion occurs after replay selection, so newly
+inserted entries are available only in later refreshes.
+FEEDBACK guides structural requests, not replay eligibility.}
+\label{fig:tgs_replay_flow}
+\end{figure}
+
+
+\subsection{Performance and Robustness}
+\label{sec:tgs_results_consolidation}
+
+The central matched comparison tests Teacher with and without
+Consolidation at approximately 300M PPO transitions.
+On TGS100k, mean success rises from 99.817\% to 99.938\%,
+worst-1\% success from 84.57\% to 95.65\%, and
+worst-0.1\% success from 35.37\% to 73.95\%.
+The mean number of levels with no successes in both rollouts
+falls from 8.0 to 0.2 per 100,000 levels.
+
+The improvement also extends to SFL100k. Mean success
+increases from 99.329\% to 99.676\%, worst-1\% success
+from 61.48\% to 81.67\%, and worst-0.1\% success
+from 22.00\% to 47.16\%. The mean number of levels
+with no successes in either rollout falls from 12.8 to 1.6;
+the mean count with average success below 20\% falls
+from 71.8 to 11.4 per 100,000 levels.
+
+All five matched seeds improve on all six endpoints
+(Table~\ref{tab:tgs_consolidation_paired}). The larger gains
+on the hardest levels support the robustness objective
+of Consolidation.
+
+\begin{table}[H]
+\centering\small
+\caption{Final robustness of Teacher with and without Consolidation at the same PPO budget. Mean $\pm$ sample standard deviation (\%) across five matched training seeds.}
+\label{tab:tgs_replay_absolute}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Metric & Teacher & Teacher + Cons. \\
+\midrule
+TGS100k Mean & $99.817\pm0.046$ & $99.938\pm0.023$ \\
+TGS100k Worst 1\% & $84.574\pm4.035$ & $95.648\pm1.826$ \\
+TGS100k Worst 0.1\% & $35.374\pm7.518$ & $73.946\pm5.667$ \\
+SFL100k Mean & $99.329\pm0.274$ & $99.676\pm0.091$ \\
+SFL100k Worst 1\% & $61.482\pm8.314$ & $81.673\pm3.677$ \\
+SFL100k Worst 0.1\% & $22.004\pm3.581$ & $47.156\pm6.186$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\caption{Paired effects of Consolidation relative to Teacher at matched PPO budgets. Differences are percentage points; intervals are nominal 95\% paired Student-$t$ intervals. Intervals are unadjusted for multiple comparisons. Five independent seed pairs.}
+\label{tab:tgs_consolidation_paired}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Metric & $\Delta$ & 95\% CI & Wins \\
+\midrule
+TGS100k Mean & $+0.121$ & $[+0.060,+0.182]$ & 5/5 \\
+TGS100k Worst 1\% & $+11.074$ & $[+5.752,+16.395]$ & 5/5 \\
+TGS100k Worst 0.1\% & $+38.572$ & $[+26.180,+50.963]$ & 5/5 \\
+SFL100k Mean & $+0.347$ & $[+0.079,+0.615]$ & 5/5 \\
+SFL100k Worst 1\% & $+20.190$ & $[+11.300,+29.081]$ & 5/5 \\
+SFL100k Worst 0.1\% & $+25.152$ & $[+16.947,+33.357]$ & 5/5 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\linewidth,keepaspectratio]{figures/tgs_consolidation_seed_pairs.pdf}
+\caption{Paired final TGS100k lower-tail scores for all five matched seeds. Each line connects the same training seed across the three TGS configurations.}
+\label{fig:tgs_consolidation_seed_pairs}
+\end{figure}
+
+
+Figure~\ref{fig:tgs_consolidation_seed_pairs} shows that
+the observed advantage is not driven by one unusually
+successful training run. Even the lowest final
+Consolidation worst-0.1\% score (67.07\%) exceeds
+the highest Teacher score (41.22\%). The result supports
+the effectiveness of allocating training slots to
+forgetting-aware consolidation within this architecture;
+it does not distinguish the effect of the forgetting
+criterion from alternative replay strategies at the
+same total interaction budget.
+
+\paragraph{Robustness by Structural Property.}
+\label{sec:tgs_property_results}
+
+The lower-tail gains are not confined to a single structural
+property. We compute worst-1\% success independently within
+each of the five 20,000-level property groups.
+Table~\ref{tab:tgs_property_tail} shows that Consolidation
+improves the mean within-property tail on every group.
+Each request controls one property rather than a joint
+factorial combination, so the results are descriptive
+diagnostics of the integrated configuration.
+\begin{table}[H]
+\centering\small
+\caption{Within-property worst-1\% success on TGS100k. Each property contains 20,000 levels; the worst 200 are independently ranked and scored within the property. Five-seed means (\%) and the Consolidation minus Teacher difference.}
+\label{tab:tgs_property_tail}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Property & Teacher & Teacher + Cons. & $\Delta$ (pp) \\
+\midrule
+Shortest path & 85.27 & 96.74 & +11.46 \\
+Cycles & 93.44 & 98.69 & +5.25 \\
+Dead ends & 90.45 & 98.37 & +7.92 \\
+Junctions & 87.36 & 97.14 & +9.79 \\
+Wall density & 71.37 & 88.25 & +16.88 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Transfer to Canonical and OOD Mazes}
+\label{sec:tgs_replay_transfer}
+
+We finally examine whether adding Consolidation changes
+transfer performance. Mean JaxUED8 success is 97.28\%
+with Consolidation and 97.63\% without it; OOD success
+is 93.94\% and 92.77\%, respectively. The differences
+are small relative to between-seed variation. The paired
+intervals span zero, so the experiment establishes
+neither improved transfer nor formal non-inferiority.
+The main supported effect of the integrated framework
+is the improvement in robustness on the two 100k
+distributions at a matched PPO budget.
+\begin{table}[H]
+\centering\small
+\caption{Canonical and OOD results for Teacher with and without Consolidation at approximately 300M PPO steps. Entries are mean $\pm$ sample standard deviation (\%); paired differences and nominal 95\% intervals are in percentage points.}
+\label{tab:tgs_replay_transfer}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Metric & Teacher & Teacher + Cons. & $\Delta$ & 95\% CI \\
+\midrule
+JaxUED8 & $97.63\pm3.66$ & $97.28\pm2.43$ & -0.355 & [-6.345,+5.635] \\
+OOD total & $92.77\pm7.27$ & $93.94\pm4.95$ & +1.167 & [-11.228,+13.562] \\
+DCD-new & $86.91\pm13.61$ & $88.61\pm9.95$ & +1.696 & [-22.119,+25.510] \\
+Minimax OOD & $98.55\pm1.36$ & $99.15\pm0.22$ & +0.600 & [-1.164,+2.364] \\
+DCD static & $96.60\pm2.51$ & $97.60\pm2.79$ & +1.000 & [-3.562,+5.562] \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+With the independent OOD rollout master seed, the weighted mean success is 93.73\% with Consolidation and 92.90\% without it. This supports the descriptive pattern, without resolving training-seed uncertainty.
+
+
+\subsection{Replay Interaction Cost}
+\label{sec:tgs_consolidation_efficiency}
+
+At the final PPO budget, the five Consolidation
+buffers contain 46,007--58,551 entries, with
+98.61--99.71\% of reserved slots filled by actual replay
+rather than fallback. An average of approximately 5,121
+entries are re-evaluated to select just 38 replay slots
+at each refresh. Table~\ref{tab:tgs_replay_physical_budget}
+counts committed physical actor transitions, including
+the fixed-horizon evaluation scans and microbatch padding.
+Replay screening alone adds approximately 5.873B actor
+steps per seed, bringing total training interactions to
+3.13 times those of Teacher without replay.
+
+\begin{table}[H]
+\centering\small
+\caption{Mean committed training interaction cost (billions of physical actor steps per seed). Final TEST and external benchmark evaluation, failed attempts, and CPU procedural generation are excluded. Only PPO transitions update Solver parameters. Uniform uses the same fixed screening budget as Teacher.}
+\label{tab:tgs_replay_physical_budget}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Operation & Teacher & Teacher + Cons.\\
+\midrule
+PPO training & 0.300 & 0.300\\
+Fresh screening & 2.290 & 2.290\\
+FEEDBACK & 0.165 & 0.165\\
+Replay screening & 0 & 5.873\\
+\midrule
+Total & 2.755 & 8.628\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The improvement in robustness is therefore measured at an
+equal PPO budget, not an equal total interaction budget.
+These counts do not establish greater computational efficiency.
+
+\section{Discussion and Limitations}
+\label{sec:tgs_discussion}
+
+The experimental sequence links the thesis's two research
+directions. Uniform provides a learnability-based, SFL-style
+baseline within the controllable Generator. The matched
+Teacher--Uniform experiment evaluates the contribution of
+adaptive structural requests, with consistent improvements
+on the difficult tails of TGS100k and SFL100k. The subsequent experiment
+integrates the forgetting-aware mechanism from Learning Bands,
+retaining the adaptive Teacher and PPO configuration.
+Consolidation substantially improves lower-tail robustness on
+both SFL100k and TGS100k. The final integrated TGS framework
+thus combines structural construction, adaptive allocation,
+learnability-based selection, and explicit revisitation.
+Transfer differences between the two adaptive configurations
+remain uncertain.
+
+Several limitations remain. Finite, correlated FEEDBACK maps
+become nearly saturated and do not reliably identify isolated
+competencies. Replay relies on noisy finite-sample estimates,
+an append-only buffer, and large re-evaluation batches, without
+guaranteeing that selected regressions reflect genuine forgetting.
+The interaction budget is substantially larger than that of the
+no-replay configurations, and no equal-total-budget replay
+alternative is tested. TGS100k is balanced over single-property
+requests rather than joint structural combinations; finite
+generator support permits topological overlap with training:
+9,570 TGS100k wall topologies also occur in the Consolidation
+candidate pools. TGS100k is therefore not a benchmark of
+exclusively unseen topologies. The contextual SFL--Uniform
+comparison does not isolate the effect of generation because
+the training protocols differ. Five independent training
+seeds limit the precision of the matched contrasts.
+
+The evidence supports complementary contributions from
+adaptive environment construction and forgetting-aware replay
+in the tested configuration at matched PPO budgets. More
+efficient replay and broader environment coverage remain
+central research questions. Chapter~\ref{chap:discussion}
+relates the integrated framework to the overall thesis.

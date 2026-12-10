@@ -1,0 +1,31 @@
+defaults:
+  - env: minigrid
+  - learning: ippo-minigrid
+  - _self_
+
+"SEED": 0
+"GROUP_NAME": "lightweight-editor"
+"ENTITY": ""
+"PROJECT": "minigrid"
+"WANDB_MODE" : "disabled"
+"SAVE_PATH": "${oc.env:CURRICULUM_WORK_DIR,/work}/chapter_03/bands_lightweight_editor/seed${SEED}"
+
+learning:
+  "NUM_ENVS_FROM_SAMPLED": 128
+  "NUM_ENVS_TO_GENERATE": 128
+
+# SAMPLE LEARNABILITY
+"BATCH_SIZE": 5000
+"NUM_BATCHES": 5
+"ROLLOUT_STEPS": 2000
+"NUM_TO_SAVE": 1000
+
+EDITOR_ENABLED: true
+EDITOR_MAX_SOURCES: 64
+EDITOR_BATCH_SIZE: 8
+
+hydra:
+  run:
+    dir: "${SAVE_PATH}/hydra"
+  job:
+    chdir: false

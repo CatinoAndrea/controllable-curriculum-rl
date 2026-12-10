@@ -1,0 +1,106 @@
+% !TeX program = latexmk
+% !TeX spellcheck = en_GB
+% Compile this file from the thesis directory.
+
+\documentclass[english,oneside,noexaminfo]{sapthesis}
+
+\usepackage[utf8]{inputenc}
+\usepackage{amssymb}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{calc}
+\usepackage{amsmath}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\usepackage[
+    backend=biber,
+    style=numeric,
+    sorting=nyt,
+    giveninits=false,
+    maxbibnames=3,
+    minbibnames=1,
+    isbn=false,
+    url=false,
+    doi=false
+]{biblatex}
+\addbibresource{references.bib}
+\DeclareNameAlias{author}{given-family}
+\DeclareDelimFormat{finalnamedelim}{\addspace and\space}
+\newcommand{\BibTitleLink}[1]{%
+    \iffieldundef{url}{%
+        \iffieldundef{doi}{#1}{\href{https://doi.org/\thefield{doi}}{#1}}%
+    }{\href{\thefield{url}}{#1}}%
+}
+\DeclareFieldFormat[article,inproceedings,misc]{title}{%
+    \guillemotleft\BibTitleLink{#1}\guillemotright}
+\DeclareFieldFormat[book]{title}{\mkbibemph{\BibTitleLink{#1}}}
+% Give long bibliographic titles additional safe line-breaking flexibility.
+\AtBeginBibliography{\setlength{\emergencystretch}{3em}}
+\usepackage{xurl}
+\usepackage{hyperref}
+\hypersetup{
+    hidelinks,
+    pdfauthor={Andrea Catino},
+    pdftitle={Controllable Curriculum Generation for Reinforcement Learning through Learnability-Based Environment Design}
+}
+
+
+% Public reading edition: an independent title layout, with no university
+% mark or administrative identifiers. The Sapthesis class itself is unchanged.
+\newcommand{\makePublicTitle}{%
+  \begin{titlepage}
+    \thispagestyle{empty}
+    \centering
+    \vspace*{1.6cm}
+    {\Large\bfseries Sapienza University of Rome\par}
+    \vspace{0.6cm}
+    {\large Bachelor's Degree in Applied Computer Science and Artificial Intelligence\par}
+    \vspace{1.1cm}
+    \rule{0.75\textwidth}{0.5pt}\par
+    \vspace{1.4cm}
+    {\LARGE\bfseries Controllable Curriculum Generation for\\[2mm]
+    Reinforcement Learning through\\[2mm]
+    Learnability-Based Environment Design\par}
+    \vspace{1.4cm}
+    {\Large Andrea Catino\par}
+    \vspace{0.7cm}
+    {\large Bachelor's thesis / Internship report\par}
+    \vspace{1.3cm}
+    {\large Supervisor: Prof.\ Danilo Avola\\
+    Co-supervisor: Maurizio Mancini\par}
+    \vfill
+    {\large Academic year 2025/2026\\[2mm] December 2026\par}
+  \end{titlepage}
+  \thispagestyle{empty}
+  \null\vfill
+  \noindent Copyright \copyright\ 2026 Andrea Catino\par
+  \vspace{0.3cm}
+  \noindent Public reading copy.\par
+  \clearpage
+}
+
+\begin{document}
+
+\hypersetup{pageanchor=false}
+\makePublicTitle
+\frontmatter
+\hypersetup{pageanchor=true}
+\tableofcontents
+
+\mainmatter
+\input{chapters/01_introduction}
+\input{chapters/02_curriculum_curation}
+\input{chapters/03_learnability_guided_editing}
+\input{chapters/04_controllable_generation}
+\input{chapters/05_teacher_generator_solver}
+\input{chapters/06_discussion}
+
+
+% Print cited references.
+\backmatter
+\printbibliography[heading=bibintoc,title={References}]
+
+\end{document}

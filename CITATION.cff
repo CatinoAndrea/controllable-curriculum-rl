@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the accompanying thesis."
+title: "Controllable Curriculum Generation for Reinforcement Learning through Learnability-Based Environment Design"
+type: software
+authors:
+  - family-names: Catino
+    given-names: Andrea
+    affiliation: "Sapienza University of Rome"
+preferred-citation:
+  type: thesis
+  title: "Controllable Curriculum Generation for Reinforcement Learning through Learnability-Based Environment Design"
+  authors:
+    - family-names: Catino
+      given-names: Andrea
+  institution:
+    name: "Sapienza University of Rome"
+  thesis-type: "Bachelor's thesis"
+  year: 2026

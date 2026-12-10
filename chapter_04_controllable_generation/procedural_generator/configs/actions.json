@@ -1,0 +1,546 @@
+[
+  {
+    "id": 0,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 0,
+    "target": 6,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon",
+      "rooms"
+    ]
+  },
+  {
+    "id": 1,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 1,
+    "target": 10,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon",
+      "rooms"
+    ]
+  },
+  {
+    "id": 2,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 2,
+    "target": 14,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon",
+      "rooms"
+    ]
+  },
+  {
+    "id": 3,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 3,
+    "target": 18,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon",
+      "rooms"
+    ]
+  },
+  {
+    "id": 4,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 4,
+    "target": 22,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon"
+    ]
+  },
+  {
+    "id": 5,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 5,
+    "target": 26,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon"
+    ]
+  },
+  {
+    "id": 6,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 6,
+    "target": 30,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon"
+    ]
+  },
+  {
+    "id": 7,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 7,
+    "target": 34,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon"
+    ]
+  },
+  {
+    "id": 8,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 8,
+    "target": 38,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon"
+    ]
+  },
+  {
+    "id": 9,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 9,
+    "target": 42,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon"
+    ]
+  },
+  {
+    "id": 10,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 10,
+    "target": 46,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon"
+    ]
+  },
+  {
+    "id": 11,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 11,
+    "target": 50,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker",
+      "ribbon"
+    ]
+  },
+  {
+    "id": 12,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 12,
+    "target": 56,
+    "algorithm": "path_ribbon",
+    "compatible_generators": [
+      "ribbon"
+    ]
+  },
+  {
+    "id": 13,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 13,
+    "target": 64,
+    "algorithm": "path_ribbon",
+    "compatible_generators": [
+      "ribbon"
+    ]
+  },
+  {
+    "id": 14,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 14,
+    "target": 72,
+    "algorithm": "path_ribbon",
+    "compatible_generators": [
+      "ribbon"
+    ]
+  },
+  {
+    "id": 15,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 15,
+    "target": 80,
+    "algorithm": "path_ribbon",
+    "compatible_generators": [
+      "ribbon"
+    ]
+  },
+  {
+    "id": 16,
+    "metric": "shortest_path",
+    "metric_id": 0,
+    "bin": 16,
+    "target": 88,
+    "algorithm": "path_ribbon",
+    "compatible_generators": [
+      "ribbon"
+    ]
+  },
+  {
+    "id": 17,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 0,
+    "target": 0,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 18,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 1,
+    "target": 2,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 19,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 2,
+    "target": 4,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 20,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 3,
+    "target": 6,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 21,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 4,
+    "target": 8,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 22,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 5,
+    "target": 10,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 23,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 6,
+    "target": 12,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 24,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 7,
+    "target": 14,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 25,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 8,
+    "target": 16,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 26,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 9,
+    "target": 18,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 27,
+    "metric": "cycles",
+    "metric_id": 1,
+    "bin": 10,
+    "target": 20,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 28,
+    "metric": "dead_ends",
+    "metric_id": 2,
+    "bin": 0,
+    "target": 2,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 29,
+    "metric": "dead_ends",
+    "metric_id": 2,
+    "bin": 1,
+    "target": 4,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 30,
+    "metric": "dead_ends",
+    "metric_id": 2,
+    "bin": 2,
+    "target": 6,
+    "algorithm": "kruskal",
+    "compatible_generators": [
+      "struct:kruskal"
+    ]
+  },
+  {
+    "id": 31,
+    "metric": "dead_ends",
+    "metric_id": 2,
+    "bin": 3,
+    "target": 8,
+    "algorithm": "prim",
+    "compatible_generators": [
+      "struct:prim"
+    ]
+  },
+  {
+    "id": 32,
+    "metric": "dead_ends",
+    "metric_id": 2,
+    "bin": 4,
+    "target": 10,
+    "algorithm": "kruskal",
+    "compatible_generators": [
+      "struct:kruskal"
+    ]
+  },
+  {
+    "id": 33,
+    "metric": "dead_ends",
+    "metric_id": 2,
+    "bin": 5,
+    "target": 12,
+    "algorithm": "prim",
+    "compatible_generators": [
+      "struct:prim"
+    ]
+  },
+  {
+    "id": 34,
+    "metric": "junctions",
+    "metric_id": 3,
+    "bin": 0,
+    "target": 4,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 35,
+    "metric": "junctions",
+    "metric_id": 3,
+    "bin": 1,
+    "target": 6,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 36,
+    "metric": "junctions",
+    "metric_id": 3,
+    "bin": 2,
+    "target": 8,
+    "algorithm": "backtracker",
+    "compatible_generators": [
+      "struct:backtracker"
+    ]
+  },
+  {
+    "id": 37,
+    "metric": "junctions",
+    "metric_id": 3,
+    "bin": 3,
+    "target": 10,
+    "algorithm": "prim",
+    "compatible_generators": [
+      "struct:prim"
+    ]
+  },
+  {
+    "id": 38,
+    "metric": "junctions",
+    "metric_id": 3,
+    "bin": 4,
+    "target": 12,
+    "algorithm": "prim",
+    "compatible_generators": [
+      "struct:prim"
+    ]
+  },
+  {
+    "id": 39,
+    "metric": "junctions",
+    "metric_id": 3,
+    "bin": 5,
+    "target": 14,
+    "algorithm": "prim",
+    "compatible_generators": [
+      "struct:prim"
+    ]
+  },
+  {
+    "id": 40,
+    "metric": "junctions",
+    "metric_id": 3,
+    "bin": 6,
+    "target": 16,
+    "algorithm": "prim",
+    "compatible_generators": [
+      "struct:prim"
+    ]
+  },
+  {
+    "id": 41,
+    "metric": "junctions",
+    "metric_id": 3,
+    "bin": 7,
+    "target": 18,
+    "algorithm": "kruskal",
+    "compatible_generators": [
+      "struct:kruskal"
+    ]
+  },
+  {
+    "id": 42,
+    "metric": "wall_density",
+    "metric_id": 4,
+    "bin": 0,
+    "target": 0.15,
+    "algorithm": "iid-walls-conditioned-count",
+    "compatible_generators": [
+      "iid"
+    ]
+  },
+  {
+    "id": 43,
+    "metric": "wall_density",
+    "metric_id": 4,
+    "bin": 1,
+    "target": 0.25,
+    "algorithm": "iid-walls-conditioned-count",
+    "compatible_generators": [
+      "iid"
+    ]
+  },
+  {
+    "id": 44,
+    "metric": "wall_density",
+    "metric_id": 4,
+    "bin": 2,
+    "target": 0.3,
+    "algorithm": "iid-walls-conditioned-count",
+    "compatible_generators": [
+      "iid"
+    ]
+  },
+  {
+    "id": 45,
+    "metric": "wall_density",
+    "metric_id": 4,
+    "bin": 3,
+    "target": 0.35,
+    "algorithm": "iid-walls-conditioned-count",
+    "compatible_generators": [
+      "iid"
+    ]
+  },
+  {
+    "id": 46,
+    "metric": "wall_density",
+    "metric_id": 4,
+    "bin": 4,
+    "target": 0.45,
+    "algorithm": "iid-walls-conditioned-count",
+    "compatible_generators": [
+      "iid"
+    ]
+  },
+  {
+    "id": 47,
+    "metric": "wall_density",
+    "metric_id": 4,
+    "bin": 5,
+    "target": 0.5,
+    "algorithm": "iid-walls-conditioned-count",
+    "compatible_generators": [
+      "iid"
+    ]
+  }
+]

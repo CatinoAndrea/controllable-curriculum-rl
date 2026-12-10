@@ -1,0 +1,21 @@
+# Direct research-code dependencies (JAX/Jaxlib supplied by NVIDIA JAX 23.10).
+numpy==1.26.1
+pandas==2.3.3
+PyYAML==6.0.3
+flax==0.7.4
+optax==0.1.7
+chex==0.1.84
+distrax==0.1.5
+hydra-core==1.3.5
+omegaconf==2.3.1
+wandb==0.28.2
+tqdm==4.70.0
+safetensors==0.8.0
+gymnax==0.0.9
+
+# Transitive compatibility pins for the JAX/Flax/Distrax/Gymnax stack.
+tensorflow-probability==0.25.0
+orbax-checkpoint==0.4.1
+scipy==1.11.3
+matplotlib==3.7.5
+pillow==12.3.0
